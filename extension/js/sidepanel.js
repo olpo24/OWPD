@@ -225,12 +225,6 @@
                 : `<a class="owpd-btn owpd-btn--primary owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener">WP-Admin</a>`
             }
             <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/plugins.php" target="_blank" rel="noopener">${escapeHtml(t('plugins', 'Plugins'))}</a>
-            <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/update-core.php" target="_blank" rel="noopener">${escapeHtml(t('updates', 'Updates'))}</a>
-            ${
-              matched.bricksActive
-                ? `<a class="owpd-btn owpd-btn--sm" href="${tab.url.split('?')[0]}?bricks=run" target="_blank" rel="noopener">Bricks</a>`
-                : ''
-            }
           </div>
         </div>
       `;
