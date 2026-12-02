@@ -9,49 +9,82 @@
 (() => {
   'use strict';
 
-  const THEME_CYCLE = ['system', 'light', 'dark'];
-  const THEME_ICONS = { system: '◐', light: '☀', dark: '☾' };
+  const STORAGE_KEYS = {
+    SITES: 'sites',
+    THEME_MODE: 'themeMode',
+    ACCENT_COLOR: 'accentColor',
+    NOTIFY_OFFLINE: 'notifyOffline',
+    NOTIFY_UPDATES: 'notifyUpdates',
+  };
 
-  const ACCENT_PRESETS = [
-    { id: 'carbon-orange', key: 'accentOrange', color: '#e8501f' },
-    { id: 'electric-cobalt', key: 'accentCobalt', color: '#2563eb' },
-    { id: 'emerald-mint', key: 'accentEmerald', color: '#059669' },
-    { id: 'amber-volt', key: 'accentAmber', color: '#d97706' },
-    { id: 'cyber-violet', key: 'accentViolet', color: '#7c3aed' },
-    { id: 'crimson-rose', key: 'accentCrimson', color: '#e11d48' },
+  const DEFAULT_PREFS = {
+    themeMode: 'system',
+    accentColor: 'carbon-orange',
+    notifyOffline: true,
+    notifyUpdates: true,
+  };
+
+  const FALLBACK_ACCENTS = [
+    { id: 'carbon-orange', i18nKey: 'accentOrange', fallback: 'Signal Orange', color: '#e8501f' },
+    { id: 'electric-cobalt', i18nKey: 'accentCobalt', fallback: 'Electric Cobalt', color: '#2563eb' },
+    { id: 'emerald-mint', i18nKey: 'accentEmerald', fallback: 'Emerald Terminal', color: '#059669' },
+    { id: 'amber-volt', i18nKey: 'accentAmber', fallback: 'Amber Volt', color: '#d97706' },
+    { id: 'cyber-violet', i18nKey: 'accentViolet', fallback: 'Hyper Violet', color: '#7c3aed' },
+    { id: 'crimson-rose', i18nKey: 'accentCrimson', fallback: 'Crimson Pulse', color: '#e11d48' },
   ];
 
-  let currentFilter = 'all';
+  let state = {
+    sites: [],
+    prefs: { ...DEFAULT_PREFS },
+    filter: 'all', // 'all' | 'updates' | 'offline' | 'settings'
+    searchQuery: '',
+  };
 
-  function t(key, substitutions = []) {
+  // ---------------------------------------------------------------------------
+  // Storage & i18n Helpers
+  // ---------------------------------------------------------------------------
+
+  function storageGet(keys) {
+    return new Promise((resolve) => {
+      chrome.storage.local.get(keys, (res) => resolve(res || {}));
+    });
+  }
+
+  function storageSet(obj) {
+    return new Promise((resolve) => {
+      chrome.storage.local.set(obj, () => resolve());
+    });
+  }
+
+  function t(key, fallback = '', substitutions = []) {
     const subs = Array.isArray(substitutions)
       ? substitutions.map((v) => String(v))
       : [String(substitutions)];
+
     if (typeof chrome !== 'undefined' && chrome.i18n && typeof chrome.i18n.getMessage === 'function') {
       const msg = chrome.i18n.getMessage(key, subs);
       if (msg) return msg;
     }
-    return key;
+
+    let out = fallback || key;
+    subs.forEach((val, idx) => {
+      out = out.replace(`$${idx + 1}`, val);
+    });
+    return out;
   }
 
-  function showToast(message, type = 'info') {
-    let container = document.getElementById('owpd-toast-container');
-    if (!container) {
-      container = document.createElement('div');
-      container.id = 'owpd-toast-container';
-      container.style.cssText =
-        'position:fixed;bottom:1.6rem;right:1.6rem;z-index:9999;display:flex;flex-direction:column;gap:0.6rem;';
-      document.body.appendChild(container);
-    }
-
-    const toast = document.createElement('div');
-    const bg = type === 'error' ? '#dc2626' : type === 'success' ? '#16a34a' : '#1e293b';
-    toast.style.cssText = `background:${bg};color:#fff;padding:0.9rem 1.4rem;border-radius:0.8rem;font-size:1.3rem;box-shadow:0 8px 24px rgba(0,0,0,0.35);max-width:34rem;line-height:1.4;`;
-    toast.textContent = message;
-    container.appendChild(toast);
-
-    setTimeout(() => toast.remove(), 4200);
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
   }
+
+  // ---------------------------------------------------------------------------
+  // Lizenz-Helper (Free = 3 Sites, Pro = 6 Sites + Backups, Ultimate = ∞ + Backups)
+  // ---------------------------------------------------------------------------
 
   function hasProOrUltimate() {
     if (!window.OWPDLicense) return false;
@@ -76,11 +109,38 @@
       : { valid: false, plan: 'free', plan_label: 'Free', max_sites: 3 };
   }
 
-  function closeModal() {
-    const backdrop = document.getElementById('db-modal-backdrop');
-    if (!backdrop) return;
-    backdrop.classList.remove('is-open', 'open');
+  function showToast(message, type = 'info') {
+    let container = document.getElementById('owpd-toast-container');
+    if (!container) {
+      container = document.createElement('div');
+      container.id = 'owpd-toast-container';
+      container.style.cssText =
+        'position:fixed;bottom:1.6rem;right:1.6rem;z-index:9999;display:flex;flex-direction:column;gap:0.6rem;';
+      document.body.appendChild(container);
+    }
+
+    const toast = document.createElement('div');
+    const bg = type === 'error' ? '#dc2626' : type === 'success' ? '#16a34a' : '#1e293b';
+    toast.style.cssText = `background:${bg};color:#fff;padding:0.9rem 1.4rem;border-radius:0.8rem;font-size:1.3rem;box-shadow:0 8px 24px rgba(0,0,0,0.35);max-width:34rem;line-height:1.4;`;
+    toast.textContent = message;
+    container.appendChild(toast);
+
+    setTimeout(() => toast.remove(), 4200);
   }
+
+  function promptUpgrade(featureLabel, requiredPlan = 'Pro') {
+    const suffix = t(
+      'licenseUpgradePrompt',
+      'is available starting with OWPD $1. Activate your license under Settings.',
+      [requiredPlan]
+    );
+    showToast(`„${featureLabel}“ ${suffix}`, 'info');
+    switchView('settings');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Initialisierung
+  // ---------------------------------------------------------------------------
 
   document.addEventListener('DOMContentLoaded', async () => {
     if (window.OWPDLicense) {
@@ -89,343 +149,146 @@
 
     window.addEventListener('owpd:license-changed', () => {
       renderLicenseUI();
-      renderDashboard();
-    });
-
-    const navButtons = document.querySelectorAll('#db-category-nav .db-nav__item');
-    const sitesView = document.getElementById('db-sites-view');
-    const settingsView = document.getElementById('db-settings-view');
-    const searchInput = document.getElementById('db-search');
-    const addBtn = document.getElementById('db-add-btn');
-    const checkAllBtn = document.getElementById('db-check-all');
-    const themeToggleBtn = document.getElementById('db-theme-toggle');
-    const exportBtn = document.getElementById('db-export-btn');
-    const importInput = document.getElementById('db-import-input');
-
-    const backdrop = document.getElementById('db-modal-backdrop');
-    const modalClose = document.getElementById('modal-close');
-    const siteForm = document.getElementById('site-form');
-    const deleteBtn = document.getElementById('modal-delete-btn');
-    const modalCheckBtn = document.getElementById('modal-check-btn');
-
-    function switchTab(filter) {
-      currentFilter = filter;
-      navButtons.forEach((btn) => {
-        btn.classList.toggle('db-nav__item--active', btn.dataset.filter === filter);
-      });
-
-      if (filter === 'settings') {
-        sitesView.hidden = true;
-        settingsView.hidden = false;
-        renderLicenseUI();
-      } else {
-        sitesView.hidden = false;
-        settingsView.hidden = true;
-        renderDashboard();
-      }
-    }
-
-    navButtons.forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.filter));
-    });
-
-    // Theme-Toggle im Sidebar-Header
-    async function syncThemeControls() {
-      const { themeMode = 'system', accentColor = 'carbon-orange' } = await chrome.storage.local.get([
-        'themeMode',
-        'accentColor',
-      ]);
-      if (themeToggleBtn) {
-        themeToggleBtn.textContent = THEME_ICONS[themeMode] || '◐';
-      }
-
-      document.querySelectorAll('#settings-theme-group [data-theme-choice]').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.dataset.themeChoice === themeMode);
-      });
-
-      document.querySelectorAll('#settings-accent-grid [data-accent]').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.dataset.accent === accentColor);
-      });
-    }
-
-    if (themeToggleBtn) {
-      themeToggleBtn.addEventListener('click', async () => {
-        const { themeMode = 'system', accentColor = 'carbon-orange' } = await chrome.storage.local.get([
-          'themeMode',
-          'accentColor',
-        ]);
-        const next = THEME_CYCLE[(THEME_CYCLE.indexOf(themeMode) + 1) % THEME_CYCLE.length];
-        await chrome.storage.local.set({ themeMode: next });
-        if (typeof applyThemeAndAccent === 'function') applyThemeAndAccent(next, accentColor);
-        await syncThemeControls();
-      });
-    }
-
-    // Settings: Color Mode
-    document.querySelectorAll('#settings-theme-group [data-theme-choice]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const nextMode = btn.dataset.themeChoice;
-        const { accentColor = 'carbon-orange' } = await chrome.storage.local.get('accentColor');
-        await chrome.storage.local.set({ themeMode: nextMode });
-        if (typeof applyThemeAndAccent === 'function') applyThemeAndAccent(nextMode, accentColor);
-        await syncThemeControls();
-      });
-    });
-
-    // Settings: Accent Swatches (in Free, Pro & Ultimate verfügbar)
-    const accentGrid = document.getElementById('settings-accent-grid');
-    if (accentGrid) {
-      accentGrid.innerHTML = ACCENT_PRESETS.map(
-        (p) => `
-          <button type="button" class="owpd-swatch" data-accent="${p.id}" title="${escapeHtml(t(p.key))}">
-            <span class="owpd-swatch__dot" style="background:${p.color};"></span>
-            <span>${escapeHtml(t(p.key))}</span>
-          </button>
-        `
-      ).join('');
-
-      accentGrid.addEventListener('click', async (e) => {
-        const btn = e.target.closest('[data-accent]');
-        if (!btn) return;
-        const nextAccent = btn.dataset.accent;
-        const { themeMode = 'system' } = await chrome.storage.local.get('themeMode');
-        await chrome.storage.local.set({ accentColor: nextAccent });
-        if (typeof applyThemeAndAccent === 'function') applyThemeAndAccent(themeMode, nextAccent);
-        await syncThemeControls();
-      });
-    }
-
-    // Settings: Notifications
-    const notifyOfflineEl = document.getElementById('setting-notify-offline');
-    const notifyUpdatesEl = document.getElementById('setting-notify-updates');
-    const testNotifyBtn = document.getElementById('btn-test-notification');
-
-    const prefs = await chrome.storage.local.get(['notifyOffline', 'notifyUpdates']);
-    if (notifyOfflineEl) {
-      notifyOfflineEl.checked = prefs.notifyOffline !== false;
-      notifyOfflineEl.addEventListener('change', () => {
-        chrome.storage.local.set({ notifyOffline: notifyOfflineEl.checked });
-      });
-    }
-    if (notifyUpdatesEl) {
-      notifyUpdatesEl.checked = prefs.notifyUpdates !== false;
-      notifyUpdatesEl.addEventListener('change', () => {
-        chrome.storage.local.set({ notifyUpdates: notifyUpdatesEl.checked });
-      });
-    }
-    if (testNotifyBtn) {
-      testNotifyBtn.addEventListener('click', () => {
-        chrome.runtime.sendMessage({ type: 'SEND_TEST_NOTIFICATION' });
-      });
-    }
-
-    // Settings: License & Membership Controls
-    bindLicenseControls();
-
-    // Neue Instanz anlegen -> Limit-Prüfung (Free: 3, Pro: 6, Ultimate: 9999)
-    if (addBtn) {
-      addBtn.addEventListener('click', async () => {
-        const { sites = [] } = await chrome.storage.local.get('sites');
-        if (!canAddSite(sites.length)) {
-          const lic = getLicenseState();
-          const nextPlan = lic.plan === 'free' ? 'Pro' : 'Ultimate';
-          showToast(
-            t('licenseLimitReachedToast', [sites.length, getMaxSites(), nextPlan]),
-            'error'
-          );
-          switchTab('settings');
-          return;
-        }
-        openModal(null);
-      });
-    }
-
-    if (checkAllBtn) {
-      checkAllBtn.addEventListener('click', async () => {
-        const orig = checkAllBtn.textContent;
-        checkAllBtn.disabled = true;
-        checkAllBtn.textContent = t('checkingAll');
-        await chrome.runtime.sendMessage({ type: 'CHECK_ALL_SITES' });
-        checkAllBtn.disabled = false;
-        checkAllBtn.textContent = orig;
-      });
-    }
-
-    if (searchInput) {
-      searchInput.addEventListener('input', renderDashboard);
-    }
-
-    // JSON Export & Import (in Free, Pro & Ultimate verfügbar)
-    if (exportBtn) {
-      exportBtn.addEventListener('click', async () => {
-        const { sites = [] } = await chrome.storage.local.get('sites');
-        const blob = new Blob([JSON.stringify({ version: '0.6.0-beta', sites }, null, 2)], {
-          type: 'application/json',
-        });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `owpd-sites-${new Date().toISOString().slice(0, 10)}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-      });
-    }
-
-    if (importInput) {
-      importInput.addEventListener('change', async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        try {
-          const parsed = JSON.parse(await file.text());
-          const importedSites = Array.isArray(parsed) ? parsed : parsed.sites;
-          if (!Array.isArray(importedSites)) throw new Error(t('invalidFormat'));
-
-          const maxSites = getMaxSites();
-          const cappedSites = importedSites.slice(0, maxSites);
-          await chrome.storage.local.set({ sites: cappedSites });
-          showToast(t('importSuccess', [cappedSites.length]), 'success');
-
-          if (importedSites.length > maxSites) {
-            const lic = getLicenseState();
-            const nextPlan = lic.plan === 'free' ? 'Pro' : 'Ultimate';
-            showToast(
-              t('licenseLimitReachedToast', [cappedSites.length, maxSites, nextPlan]),
-              'error'
-            );
-          }
-        } catch (err) {
-          showToast(t('importFailed', [err.message]), 'error');
-        } finally {
-          importInput.value = '';
-        }
-      });
-    }
-
-    // Modal schließen & speichern
-    if (modalClose) {
-      modalClose.addEventListener('click', closeModal);
-    }
-    if (backdrop) {
-      backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) closeModal();
-      });
-    }
-
-    if (siteForm) {
-      siteForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const { sites = [] } = await chrome.storage.local.get('sites');
-        const id = document.getElementById('field-id').value;
-
-        if (!id && !canAddSite(sites.length)) {
-          const lic = getLicenseState();
-          const nextPlan = lic.plan === 'free' ? 'Pro' : 'Ultimate';
-          showToast(
-            t('licenseLimitReachedToast', [sites.length, getMaxSites(), nextPlan]),
-            'error'
-          );
-          return;
-        }
-
-        const rawUrl = document.getElementById('field-url').value.trim().replace(/\/$/, '');
-        const existing = id ? sites.find((s) => s.id === id) : null;
-
-        const updatedSite = {
-          ...(existing || {}),
-          id: id || 'site-' + Date.now().toString(36),
-          name: document.getElementById('field-name').value.trim() || rawUrl,
-          category: document.getElementById('field-category').value.trim(),
-          url: rawUrl,
-          username: document.getElementById('field-username').value.trim(),
-          appPassword: document.getElementById('field-app-password').value.trim(),
-          notes: document.getElementById('field-notes').value,
-        };
-
-        if (id) {
-          const idx = sites.findIndex((s) => s.id === id);
-          if (idx !== -1) sites[idx] = updatedSite;
-        } else {
-          sites.push(updatedSite);
-        }
-
-        await chrome.storage.local.set({ sites });
-        closeModal();
-        await chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: updatedSite.id });
-      });
-    }
-
-    if (deleteBtn) {
-      deleteBtn.addEventListener('click', async () => {
-        const id = document.getElementById('field-id').value;
-        if (!id || !confirm(t('confirmDelete'))) return;
-        const { sites = [] } = await chrome.storage.local.get('sites');
-        await chrome.storage.local.set({ sites: sites.filter((s) => s.id !== id) });
-        closeModal();
-      });
-    }
-
-    if (modalCheckBtn) {
-      modalCheckBtn.addEventListener('click', async () => {
-        const id = document.getElementById('field-id').value;
-        if (!id) return;
-        const orig = modalCheckBtn.textContent;
-        modalCheckBtn.disabled = true;
-        modalCheckBtn.textContent = t('testingStatus');
-        const res = await chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: id });
-        modalCheckBtn.disabled = false;
-        modalCheckBtn.textContent = orig;
-        if (res?.site) renderLiveDetails(res.site);
-      });
-    }
-
-    // Zentraler Delegated-Click-Handler auf document.body (1-Click Login & Details/Backups)
-    document.body.addEventListener('click', async (e) => {
-      const loginBtn = e.target.closest('[data-action="autologin"]');
-      if (loginBtn) {
-        const siteId = loginBtn.dataset.siteId || loginBtn.dataset.id;
-        const orig = loginBtn.textContent;
-        loginBtn.disabled = true;
-        loginBtn.textContent = t('tokenLoading');
-        const res = await chrome.runtime.sendMessage({
-          type: 'ONE_CLICK_LOGIN',
-          siteId,
-        });
-        loginBtn.disabled = false;
-        loginBtn.textContent = orig;
-        if (!res || !res.ok) {
-          alert(t('loginFailed', [res?.error || 'Error']));
-        }
-        return;
-      }
-
-      const editBtn = e.target.closest('[data-edit-site], [data-open-details], [data-action="edit"]');
-      if (editBtn) {
-        const siteId = editBtn.dataset.editSite || editBtn.dataset.openDetails || editBtn.dataset.id;
-        const { sites = [] } = await chrome.storage.local.get('sites');
-        const site = sites.find((s) => s.id === siteId);
-        if (site) openModal(site);
-      }
+      renderStats();
+      renderGrid();
     });
 
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local') {
-        if (changes.sites) renderDashboard();
-        if (changes.themeMode || changes.accentColor) syncThemeControls();
+      if (area !== 'local') return;
+
+      if (changes[STORAGE_KEYS.SITES]) {
+        state.sites = Array.isArray(changes[STORAGE_KEYS.SITES].newValue)
+          ? changes[STORAGE_KEYS.SITES].newValue
+          : [];
+        renderStats();
+        renderGrid();
+      }
+
+      if (changes[STORAGE_KEYS.THEME_MODE] || changes[STORAGE_KEYS.ACCENT_COLOR]) {
+        if (changes[STORAGE_KEYS.THEME_MODE]) {
+          state.prefs.themeMode = changes[STORAGE_KEYS.THEME_MODE].newValue || 'system';
+        }
+        if (changes[STORAGE_KEYS.ACCENT_COLOR]) {
+          state.prefs.accentColor = changes[STORAGE_KEYS.ACCENT_COLOR].newValue || 'carbon-orange';
+        }
+        syncThemeAndAccentUI();
       }
     });
 
-    await syncThemeControls();
-    renderLicenseUI();
-    await renderDashboard();
+    await loadData();
+    syncThemeAndAccentUI();
+    bindNavigation();
+    bindTopbarAndModal();
+    bindSettingsControls();
+    bindLicenseControls();
+    bindJsonExportImportControls();
 
-    // Deep-Link aus Sidepanel (#site=...)
+    renderLicenseUI();
+    renderStats();
+    renderGrid();
+
     if (window.location.hash.startsWith('#site=')) {
       const targetId = decodeURIComponent(window.location.hash.slice(6));
-      const { sites = [] } = await chrome.storage.local.get('sites');
-      const found = sites.find((s) => s.id === targetId);
-      if (found) openModal(found);
+      const found = state.sites.find((s) => s.id === targetId);
+      if (found) openSiteModal(found);
     }
   });
+
+  async function loadData() {
+    const data = await storageGet([
+      STORAGE_KEYS.SITES,
+      'owpd_sites',
+      STORAGE_KEYS.THEME_MODE,
+      STORAGE_KEYS.ACCENT_COLOR,
+      STORAGE_KEYS.NOTIFY_OFFLINE,
+      STORAGE_KEYS.NOTIFY_UPDATES,
+    ]);
+
+    if (Array.isArray(data[STORAGE_KEYS.SITES])) {
+      state.sites = data[STORAGE_KEYS.SITES];
+    } else if (Array.isArray(data.owpd_sites)) {
+      state.sites = data.owpd_sites;
+    } else {
+      state.sites = [];
+    }
+
+    state.prefs = {
+      themeMode: data[STORAGE_KEYS.THEME_MODE] || DEFAULT_PREFS.themeMode,
+      accentColor: data[STORAGE_KEYS.ACCENT_COLOR] || DEFAULT_PREFS.accentColor,
+      notifyOffline:
+        data[STORAGE_KEYS.NOTIFY_OFFLINE] !== undefined
+          ? Boolean(data[STORAGE_KEYS.NOTIFY_OFFLINE])
+          : DEFAULT_PREFS.notifyOffline,
+      notifyUpdates:
+        data[STORAGE_KEYS.NOTIFY_UPDATES] !== undefined
+          ? Boolean(data[STORAGE_KEYS.NOTIFY_UPDATES])
+          : DEFAULT_PREFS.notifyUpdates,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Theme & Akzentfarben (synchron mit js/themes.js)
+  // ---------------------------------------------------------------------------
+
+  function getAccentOptions() {
+    if (window.OWPD_ACCENTS && typeof window.OWPD_ACCENTS === 'object') {
+      return Object.entries(window.OWPD_ACCENTS).map(([id, cfg]) => ({
+        id,
+        i18nKey: cfg.i18nKey || '',
+        fallback: cfg.label || cfg.name || id,
+        color: cfg.primary || cfg.light?.primary || '#e8501f',
+      }));
+    }
+    return FALLBACK_ACCENTS;
+  }
+
+  function renderAccentSwatches() {
+    const grid = document.getElementById('settings-accent-grid');
+    if (!grid) return;
+
+    const currentAccent = state.prefs.accentColor || 'carbon-orange';
+    const options = getAccentOptions();
+
+    grid.innerHTML = options
+      .map((opt) => {
+        const isActive = opt.id === currentAccent;
+        const label = opt.i18nKey ? t(opt.i18nKey, opt.fallback) : opt.fallback;
+        return `
+          <button
+            type="button"
+            class="owpd-swatch-btn ${isActive ? 'owpd-swatch-btn--active' : ''}"
+            data-accent="${escapeHtml(opt.id)}"
+          >
+            <span class="owpd-swatch-btn__dot" style="background-color:${escapeHtml(opt.color)};"></span>
+            <span>${escapeHtml(label)}</span>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  function syncThemeAndAccentUI() {
+    if (typeof window.applyThemeAndAccent === 'function') {
+      window.applyThemeAndAccent(state.prefs.themeMode, state.prefs.accentColor);
+    } else if (window.OWPDThemes && typeof window.OWPDThemes.applyTheme === 'function') {
+      window.OWPDThemes.applyTheme(state.prefs.themeMode, state.prefs.accentColor);
+    } else {
+      document.documentElement.dataset.theme = state.prefs.themeMode;
+      document.documentElement.dataset.accent = state.prefs.accentColor;
+    }
+
+    document.querySelectorAll('#settings-theme-group [data-theme-choice]').forEach((btn) => {
+      const active = btn.dataset.themeChoice === state.prefs.themeMode;
+      btn.classList.toggle('is-active', active);
+      btn.classList.toggle('owpd-segmented__btn--active', active);
+    });
+
+    renderAccentSwatches();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Lizenz-UI im Settings-Bereich & Header
+  // ---------------------------------------------------------------------------
 
   function renderLicenseUI() {
     const lic = getLicenseState();
@@ -450,18 +313,18 @@
       if (lic.valid) {
         const maxLabel =
           maxSites >= 9999
-            ? t('licenseUnlimited')
-            : `${maxSites} ${t('licenseSitesUnit')}`;
+            ? t('licenseUnlimited', 'Unlimited')
+            : `${maxSites} ${t('licenseSitesUnit', 'sites')}`;
         const expiryText = lic.expires_at
-          ? `${t('licenseActiveUntil')}: ${lic.expires_at} (${t('licenseMonthlySub')})`
-          : t('licenseLifetime');
+          ? `${t('licenseActiveUntil', 'Active until')}: ${lic.expires_at} (${t('licenseMonthlySub', 'monthly Ko-fi Membership')})`
+          : t('licenseLifetime', 'Unlimited license');
 
         statusBox.innerHTML = `
           <div style="padding:1rem 1.2rem;border-radius:0.8rem;background:rgba(22,163,74,0.12);border:1px solid rgba(22,163,74,0.35);font-size:1.3rem;">
-            <strong>${escapeHtml(t('licenseActivePrefix'))} ${escapeHtml(lic.plan_label)}</strong><br>
+            <strong>${escapeHtml(t('licenseActivePrefix', '● Active: OWPD'))} ${escapeHtml(lic.plan_label)}</strong><br>
             <span style="opacity:0.85;font-size:1.2rem;">
-              ${escapeHtml(t('licenseLimitLabel'))}: ${escapeHtml(maxLabel)} ·
-              ${escapeHtml(t('licenseDevicesLabel'))}: ${lic.used_activations} / ${lic.max_activations} ·
+              ${escapeHtml(t('licenseLimitLabel', 'Site limit'))}: ${escapeHtml(maxLabel)} ·
+              ${escapeHtml(t('licenseDevicesLabel', 'Devices'))}: ${lic.used_activations} / ${lic.max_activations} ·
               ${escapeHtml(expiryText)}
             </span>
           </div>
@@ -469,9 +332,9 @@
       } else {
         statusBox.innerHTML = `
           <div style="padding:1rem 1.2rem;border-radius:0.8rem;background:rgba(148,163,184,0.12);border:1px solid rgba(148,163,184,0.25);font-size:1.3rem;">
-            <strong>${escapeHtml(t('licenseFreeTitle'))}</strong><br>
+            <strong>${escapeHtml(t('licenseFreeTitle', 'Plan: OWPD Free (max. 3 sites)'))}</strong><br>
             <span style="opacity:0.85;font-size:1.2rem;">
-              ${escapeHtml(t('licenseFreeDesc'))}
+              ${escapeHtml(t('licenseFreeDesc', 'Upgrade with a monthly Ko-fi Membership to Pro (6 sites + DB & Files Backups) or Ultimate (Unlimited sites + DB & Files Backups).'))}
             </span>
           </div>
         `;
@@ -501,9 +364,11 @@
         activateBtn.textContent = orig;
 
         if (res.ok) {
-          showToast(t('licenseActivatedToast', [res.state.plan_label]), 'success');
+          showToast(
+            t('licenseActivatedToast', 'OWPD $1 activated!', [res.state.plan_label]),
+            'success'
+          );
           renderLicenseUI();
-          renderDashboard();
         } else {
           showToast(res.message || 'Invalid license key.', 'error');
         }
@@ -518,12 +383,14 @@
         revalidateBtn.disabled = false;
 
         if (res.ok) {
-          showToast(t('licenseRefreshedToast'), 'success');
+          showToast(
+            t('licenseRefreshedToast', 'License status successfully refreshed.'),
+            'success'
+          );
         } else {
           showToast(res.message || 'License inactive.', 'error');
         }
         renderLicenseUI();
-        renderDashboard();
       });
     }
 
@@ -532,30 +399,291 @@
         if (!window.OWPDLicense) return;
         await window.OWPDLicense.deactivateLocal();
         if (keyInput) keyInput.value = '';
-        showToast(t('licenseRemovedToast'), 'info');
+        showToast(
+          t('licenseRemovedToast', 'License removed from this device (Free mode).'),
+          'info'
+        );
         renderLicenseUI();
-        renderDashboard();
       });
     }
   }
 
-  function openModal(site) {
+  // ---------------------------------------------------------------------------
+  // Sidebar Navigation & Views
+  // ---------------------------------------------------------------------------
+
+  function switchView(filter) {
+    state.filter = filter;
+
+    document.querySelectorAll('#db-category-nav .db-nav__item').forEach((btn) => {
+      btn.classList.toggle('db-nav__item--active', btn.dataset.filter === filter);
+    });
+
+    const sitesView = document.getElementById('db-sites-view');
+    const settingsView = document.getElementById('db-settings-view');
+
+    if (filter === 'settings') {
+      if (sitesView) sitesView.hidden = true;
+      if (settingsView) settingsView.hidden = false;
+      renderLicenseUI();
+    } else {
+      if (sitesView) sitesView.hidden = false;
+      if (settingsView) settingsView.hidden = true;
+      renderGrid();
+    }
+  }
+
+  function bindNavigation() {
+    document.querySelectorAll('#db-category-nav .db-nav__item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchView(btn.dataset.filter || 'all');
+      });
+    });
+
+    const themeToggle = document.getElementById('db-theme-toggle');
+    if (themeToggle) {
+      themeToggle.addEventListener('click', async () => {
+        const order = ['system', 'light', 'dark'];
+        const next = order[(order.indexOf(state.prefs.themeMode) + 1) % order.length];
+        state.prefs.themeMode = next;
+        await storageSet({ [STORAGE_KEYS.THEME_MODE]: next });
+        syncThemeAndAccentUI();
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Topbar, Suche & Modal (#db-modal-backdrop / #site-form)
+  // ---------------------------------------------------------------------------
+
+  function closeSiteModal() {
+    const backdrop = document.getElementById('db-modal-backdrop');
+    if (backdrop) {
+      backdrop.classList.remove('is-open', 'open');
+    }
+  }
+
+  function bindTopbarAndModal() {
+    const searchInput = document.getElementById('db-search');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        state.searchQuery = e.target.value.trim().toLowerCase();
+        renderGrid();
+      });
+    }
+
+    const addBtn = document.getElementById('db-add-btn');
+    if (addBtn) {
+      addBtn.addEventListener('click', () => {
+        if (!canAddSite(state.sites.length)) {
+          const lic = getLicenseState();
+          const nextPlan = lic.plan === 'free' ? 'Pro' : 'Ultimate';
+          showToast(
+            t(
+              'licenseLimitReachedToast',
+              'Limit reached ($1/$2). Upgrade to OWPD $3 to add more sites.',
+              [state.sites.length, getMaxSites(), nextPlan]
+            ),
+            'error'
+          );
+          switchView('settings');
+          return;
+        }
+        openSiteModal(null);
+      });
+    }
+
+    const checkAllBtn = document.getElementById('db-check-all');
+    if (checkAllBtn) {
+      checkAllBtn.addEventListener('click', () => {
+        chrome.runtime.sendMessage({ type: 'OWPD_CHECK_ALL_SITES' }, () => {
+          showToast(t('checkingAll', 'Checking all...'), 'info');
+        });
+      });
+    }
+
+    const backdrop = document.getElementById('db-modal-backdrop');
+    const closeBtn = document.getElementById('modal-close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', closeSiteModal);
+    }
+    if (backdrop) {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeSiteModal();
+      });
+    }
+
+    const form = document.getElementById('site-form');
+    if (form) {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const id = document.getElementById('field-id').value;
+        if (!id && !canAddSite(state.sites.length)) {
+          const lic = getLicenseState();
+          const nextPlan = lic.plan === 'free' ? 'Pro' : 'Ultimate';
+          showToast(
+            t(
+              'licenseLimitReachedToast',
+              'Limit reached ($1/$2). Upgrade to OWPD $3 to add more sites.',
+              [state.sites.length, getMaxSites(), nextPlan]
+            ),
+            'error'
+          );
+          return;
+        }
+
+        const rawUrl = document.getElementById('field-url').value.trim().replace(/\/+$/, '');
+        const existing = id ? state.sites.find((s) => s.id === id) : null;
+
+        const siteData = {
+          ...(existing || {}),
+          id: id || 'site-' + Date.now().toString(36),
+          name: document.getElementById('field-name').value.trim() || rawUrl,
+          category: document.getElementById('field-category').value.trim(),
+          url: rawUrl,
+          username: document.getElementById('field-username').value.trim(),
+          appPassword: document.getElementById('field-app-password').value,
+          notes: document.getElementById('field-notes').value,
+          updatedAt: Date.now(),
+        };
+
+        if (id) {
+          const idx = state.sites.findIndex((s) => s.id === id);
+          if (idx !== -1) state.sites[idx] = siteData;
+        } else {
+          siteData.createdAt = Date.now();
+          state.sites.push(siteData);
+        }
+
+        await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
+        closeSiteModal();
+        renderStats();
+        renderGrid();
+        showToast(t('save', 'Saved'), 'success');
+      });
+    }
+
+    const deleteBtn = document.getElementById('modal-delete-btn');
+    if (deleteBtn) {
+      deleteBtn.addEventListener('click', async () => {
+        const id = document.getElementById('field-id').value;
+        if (!id) return;
+        state.sites = state.sites.filter((s) => s.id !== id);
+        await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
+        closeSiteModal();
+        renderStats();
+        renderGrid();
+        showToast(t('deleteSite', 'Delete installation'), 'info');
+      });
+    }
+
+    const checkBtn = document.getElementById('modal-check-btn');
+    if (checkBtn) {
+      checkBtn.addEventListener('click', () => {
+        const id = document.getElementById('field-id').value;
+        if (!id) return;
+        chrome.runtime.sendMessage({ type: 'OWPD_CHECK_SITE', siteId: id }, () => {
+          showToast(t('testingStatus', 'Checking...'), 'info');
+        });
+      });
+    }
+
+    // Delegated Click-Handler für alle Karten-Buttons (1-Click Login & Details)
+    document.body.addEventListener('click', (e) => {
+      const detailsBtn = e.target.closest('[data-open-details], [data-edit-site], [data-action="edit"]');
+      if (detailsBtn) {
+        const siteId = detailsBtn.dataset.openDetails || detailsBtn.dataset.editSite || detailsBtn.dataset.id;
+        const site = state.sites.find((s) => s.id === siteId);
+        if (site) openSiteModal(site);
+        return;
+      }
+
+      const loginBtn = e.target.closest('[data-action="autologin"]');
+      if (loginBtn) {
+        const siteId = loginBtn.dataset.siteId || loginBtn.dataset.id;
+        const origText = loginBtn.textContent;
+        loginBtn.disabled = true;
+        loginBtn.textContent = t('tokenLoading', 'Token...');
+
+        chrome.runtime.sendMessage({ type: 'ONE_CLICK_LOGIN', siteId }, (res) => {
+          loginBtn.disabled = false;
+          loginBtn.textContent = origText;
+          if (chrome.runtime.lastError || !res?.ok) {
+            showToast(
+              t(
+                'loginFailed',
+                '1-Click login failed ($1). Check OWPD Companion & Application Password.',
+                [res?.error || chrome.runtime.lastError?.message || 'Error']
+              ),
+              'error'
+            );
+          }
+        });
+      }
+    });
+  }
+
+  function renderModalLiveDetails(site) {
+    const detailsEl = document.getElementById('modal-live-details');
+    if (!detailsEl) return;
+
+    if (!site || !site.id) {
+      detailsEl.innerHTML = '';
+      return;
+    }
+
+    const isOffline =
+      site.status === 'offline' || site.status === 'error' || site.status === 'auth_error';
+    const statusBadge = isOffline
+      ? `<span class="owpd-badge owpd-badge--danger"><span class="owpd-dot"></span>${escapeHtml(t('statusOffline', 'Offline'))}</span>`
+      : `<span class="owpd-badge owpd-badge--online"><span class="owpd-dot"></span>${escapeHtml(t('statusOnline', 'Online'))}</span>`;
+
+    const wpBadge = site.wpVersion
+      ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>`
+      : '';
+    const phpBadge = site.phpVersion
+      ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion)}</span>`
+      : '';
+    const bricksBadge = site.bricksActive
+      ? `<span class="owpd-badge owpd-badge--neutral">Bricks</span>`
+      : '';
+
+    detailsEl.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:0.6rem;align-items:center;">
+        ${statusBadge}
+        ${wpBadge}
+        ${phpBadge}
+        ${bricksBadge}
+      </div>
+    `;
+  }
+
+  function openSiteModal(site = null) {
     const backdrop = document.getElementById('db-modal-backdrop');
     if (!backdrop) return;
 
-    document.getElementById('modal-title').textContent = site ? site.name : t('modalNewSite');
+    document.getElementById('modal-title').textContent = site
+      ? site.name
+      : t('modalNewSite', 'New WordPress Installation');
     document.getElementById('field-id').value = site ? site.id : '';
     document.getElementById('field-name').value = site ? site.name || '' : '';
     document.getElementById('field-category').value = site ? site.category || '' : '';
     document.getElementById('field-url').value = site ? site.url || '' : 'https://';
     document.getElementById('field-username').value = site ? site.username || '' : '';
     document.getElementById('field-app-password').value = site ? site.appPassword || '' : '';
-    document.getElementById('field-notes').value = site ? site.notes || '' : '';
 
-    document.getElementById('modal-delete-btn').hidden = !site;
-    document.getElementById('modal-check-btn').hidden = !site;
+    const notesEl = document.getElementById('field-notes');
+    if (notesEl) {
+      notesEl.value = site ? site.notes || '' : '';
+    }
 
-    renderLiveDetails(site);
+    const deleteBtn = document.getElementById('modal-delete-btn');
+    const checkBtn = document.getElementById('modal-check-btn');
+    if (deleteBtn) deleteBtn.hidden = !site;
+    if (checkBtn) checkBtn.hidden = !site;
+
+    renderModalLiveDetails(site);
     renderModalBackupSection(site);
 
     backdrop.classList.add('is-open', 'open');
@@ -566,8 +694,8 @@
   // ---------------------------------------------------------------------------
 
   function renderModalBackupSection(site) {
-    const siteForm = document.getElementById('site-form');
     const detailsEl = document.getElementById('modal-live-details');
+    const siteForm = document.getElementById('site-form');
     const anchorEl = detailsEl || siteForm;
     if (!anchorEl) return;
 
@@ -593,7 +721,7 @@
     const hasAuth = Boolean(site.username && site.appPassword);
 
     backupWrapper.innerHTML = `
-      <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color, rgba(148,163,184,0.25)); border-radius: var(--radius-md, 0.8rem); background: var(--bg-surface-alt, rgba(148,163,184,0.06));">
+      <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface-alt);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
           <strong style="font-size: 1.35rem;">Backups</strong>
           <span class="owpd-badge owpd-badge--neutral">
@@ -623,13 +751,13 @@
 
         ${
           !hasAuth
-            ? `<div style="margin-top: 0.7rem; font-size: 1.2rem; color: var(--text-muted, inherit); opacity: 0.75;">
+            ? `<div style="margin-top: 0.7rem; font-size: 1.2rem; color: var(--text-muted);">
                  Hinterlege WP-Benutzername &amp; Application Password, um Backups zu starten.
                </div>`
             : ''
         }
 
-        <div id="modal-backup-status" style="margin-top: 0.8rem; font-size: 1.2rem; font-family: var(--font-mono, monospace);" hidden></div>
+        <div id="modal-backup-status" style="margin-top: 0.8rem; font-size: 1.2rem; font-family: var(--font-mono);" hidden></div>
       </div>
     `;
 
@@ -644,14 +772,8 @@
 
     const startBackup = async (type) => {
       if (!isPro) {
-        closeModal();
-        showToast(
-          t('licenseUpgradePrompt', ['Pro']) ||
-            'Backups (Database & Files) sind ab OWPD Pro verfügbar.',
-          'info'
-        );
-        const settingsNavBtn = document.querySelector('#db-category-nav [data-filter="settings"]');
-        if (settingsNavBtn) settingsNavBtn.click();
+        closeSiteModal();
+        promptUpgrade('Database & Files Backups', 'Pro');
         return;
       }
 
@@ -662,7 +784,7 @@
 
       setButtonsDisabled(true);
       statusEl.hidden = false;
-      statusEl.style.color = '';
+      statusEl.style.color = 'var(--text-main)';
       statusEl.textContent =
         type === 'db' ? 'Erstelle Datenbank-Dump (.sql.gz)…' : 'Scanne Dateisystem…';
 
@@ -676,7 +798,7 @@
         } else if (phase === 'downloading') {
           statusEl.textContent = 'Backup wird heruntergeladen…';
         } else if (phase === 'done') {
-          statusEl.style.color = '#16a34a';
+          statusEl.style.color = 'var(--success)';
           statusEl.textContent = '✓ Backup erfolgreich heruntergeladen und auf dem Server bereinigt.';
         }
       };
@@ -690,7 +812,7 @@
           showToast('Files-Backup (.zip) abgeschlossen.', 'success');
         }
       } catch (err) {
-        statusEl.style.color = '#dc2626';
+        statusEl.style.color = 'var(--danger)';
         statusEl.textContent = `Fehler: ${err.message}`;
         showToast(`Backup fehlgeschlagen: ${err.message}`, 'error');
       } finally {
@@ -702,181 +824,257 @@
     if (btnFiles) btnFiles.addEventListener('click', () => startBackup('files'));
   }
 
-  function renderLiveDetails(site) {
-    const box = document.getElementById('modal-live-details');
-    if (!box) return;
+  // ---------------------------------------------------------------------------
+  // Settings Controls (Color Mode, Accent, Notifications)
+  // ---------------------------------------------------------------------------
 
-    if (!site) {
-      box.innerHTML = `<div class="owpd-hint">${escapeHtml(t('companionHint'))}</div>`;
-      return;
-    }
-
-    const totalUpdates =
-      (site.pluginsCount || 0) +
-      (site.themesCount || 0) +
-      (site.translationsCount || 0) +
-      (site.coreUpdate ? 1 : 0);
-
-    const lastCheckStr = site.lastChecked
-      ? t('lastCheck', [new Date(site.lastChecked).toLocaleString()])
-      : '';
-
-    const items = [];
-    if (site.coreUpdate) {
-      items.push(`<li>WordPress Core → <strong>${escapeHtml(site.newWpVersion)}</strong></li>`);
-    }
-    (site.pluginsUpdates || []).forEach((p) => {
-      items.push(`<li>Plugin: ${escapeHtml(p.name)} (${escapeHtml(p.version)} → ${escapeHtml(p.new_version)})</li>`);
-    });
-    (site.themesUpdates || []).forEach((th) => {
-      items.push(`<li>Theme: ${escapeHtml(th.name)} (${escapeHtml(th.version)} → ${escapeHtml(th.new_version)})</li>`);
+  function bindSettingsControls() {
+    document.querySelectorAll('#settings-theme-group [data-theme-choice]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        state.prefs.themeMode = btn.dataset.themeChoice;
+        await storageSet({ [STORAGE_KEYS.THEME_MODE]: state.prefs.themeMode });
+        syncThemeAndAccentUI();
+      });
     });
 
-    box.innerHTML = `
-      <div style="font-size:1.2rem;opacity:0.75;margin-bottom:0.6rem;">${escapeHtml(lastCheckStr)}</div>
-      ${
-        totalUpdates > 0
-          ? `<strong>${escapeHtml(t('pendingUpdatesTitle'))} (${totalUpdates})</strong><ul>${items.join('')}</ul>`
-          : `<div>${escapeHtml(t('allUpToDateMsg'))}</div>`
-      }
+    const accentGrid = document.getElementById('settings-accent-grid');
+    if (accentGrid) {
+      accentGrid.addEventListener('click', async (e) => {
+        const swatch = e.target.closest('[data-accent]');
+        if (!swatch) return;
+
+        state.prefs.accentColor = swatch.dataset.accent;
+        await storageSet({ [STORAGE_KEYS.ACCENT_COLOR]: state.prefs.accentColor });
+        syncThemeAndAccentUI();
+      });
+    }
+
+    const notifyOffline = document.getElementById('setting-notify-offline');
+    if (notifyOffline) {
+      notifyOffline.checked = Boolean(state.prefs.notifyOffline);
+      notifyOffline.addEventListener('change', async (e) => {
+        state.prefs.notifyOffline = e.target.checked;
+        await storageSet({ [STORAGE_KEYS.NOTIFY_OFFLINE]: state.prefs.notifyOffline });
+      });
+    }
+
+    const notifyUpdates = document.getElementById('setting-notify-updates');
+    if (notifyUpdates) {
+      notifyUpdates.checked = Boolean(state.prefs.notifyUpdates);
+      notifyUpdates.addEventListener('change', async (e) => {
+        state.prefs.notifyUpdates = e.target.checked;
+        await storageSet({ [STORAGE_KEYS.NOTIFY_UPDATES]: state.prefs.notifyUpdates });
+      });
+    }
+
+    const testNotifyBtn = document.getElementById('btn-test-notification');
+    if (testNotifyBtn) {
+      testNotifyBtn.addEventListener('click', () => {
+        chrome.runtime.sendMessage({ type: 'OWPD_TEST_NOTIFICATION' });
+        showToast(t('testNotificationBtn', 'Send test notification'), 'info');
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Export / Import JSON
+  // ---------------------------------------------------------------------------
+
+  function bindJsonExportImportControls() {
+    const exportBtn = document.getElementById('db-export-btn');
+    const importInput = document.getElementById('db-import-input');
+
+    if (exportBtn) {
+      exportBtn.addEventListener('click', () => {
+        const payload = {
+          version: '0.6.0-beta',
+          exportedAt: new Date().toISOString(),
+          sites: state.sites,
+          prefs: state.prefs,
+        };
+
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `owpd-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    }
+
+    if (importInput) {
+      importInput.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        try {
+          const parsed = JSON.parse(await file.text());
+          if (!Array.isArray(parsed.sites)) {
+            throw new Error(t('invalidFormat', 'Invalid JSON format'));
+          }
+
+          state.sites = parsed.sites;
+          if (parsed.prefs) {
+            state.prefs = { ...DEFAULT_PREFS, ...parsed.prefs };
+          }
+
+          await storageSet({
+            [STORAGE_KEYS.SITES]: state.sites,
+            [STORAGE_KEYS.THEME_MODE]: state.prefs.themeMode,
+            [STORAGE_KEYS.ACCENT_COLOR]: state.prefs.accentColor,
+            [STORAGE_KEYS.NOTIFY_OFFLINE]: state.prefs.notifyOffline,
+            [STORAGE_KEYS.NOTIFY_UPDATES]: state.prefs.notifyUpdates,
+          });
+
+          syncThemeAndAccentUI();
+          renderStats();
+          renderGrid();
+          showToast(
+            t('importSuccess', '$1 installations imported.', [state.sites.length]),
+            'success'
+          );
+        } catch (err) {
+          showToast(
+            t('importFailed', 'Import failed: $1', [err.message || 'Invalid JSON']),
+            'error'
+          );
+        } finally {
+          importInput.value = '';
+        }
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rendering: Stats (#db-stats) & Carbon Cards (#db-grid)
+  // ---------------------------------------------------------------------------
+
+  function getTotalUpdatesCount(site) {
+    if (typeof site.updatesCount === 'number') return site.updatesCount;
+    return (site.pluginsCount || 0) + (site.themesCount || 0) + (site.coreUpdate ? 1 : 0);
+  }
+
+  function renderStats() {
+    const statsEl = document.getElementById('db-stats');
+    if (!statsEl) return;
+
+    const total = state.sites.length;
+    const maxSites = getMaxSites();
+    const maxLabel = maxSites >= 9999 ? '∞' : maxSites;
+    const withUpdates = state.sites.filter((s) => getTotalUpdatesCount(s) > 0).length;
+    const offline = state.sites.filter(
+      (s) => s.status === 'offline' || s.status === 'error' || s.status === 'auth_error'
+    ).length;
+
+    statsEl.innerHTML = `
+      <div class="db-stat-card">
+        <div class="db-stat-card__label">${escapeHtml(t('statTotal', 'Total Installations'))} (${escapeHtml(getLicenseState().plan_label)})</div>
+        <div class="db-stat-card__value">${total} / ${maxLabel}</div>
+      </div>
+      <div class="db-stat-card">
+        <div class="db-stat-card__label">${escapeHtml(t('statUpdates', 'Pending Updates'))}</div>
+        <div class="db-stat-card__value">${withUpdates}</div>
+      </div>
+      <div class="db-stat-card">
+        <div class="db-stat-card__label">${escapeHtml(t('navOffline', 'Offline / Errors'))}</div>
+        <div class="db-stat-card__value">${offline}</div>
+      </div>
     `;
   }
 
-  async function renderDashboard() {
-    const { sites = [] } = await chrome.storage.local.get('sites');
-    const statsEl = document.getElementById('db-stats');
-    const gridEl = document.getElementById('db-grid');
-    const query = (document.getElementById('db-search')?.value || '').trim().toLowerCase();
+  function renderGrid() {
+    const grid = document.getElementById('db-grid');
+    if (!grid) return;
 
-    const maxSites = getMaxSites();
-    const maxLabel = maxSites >= 9999 ? '∞' : maxSites;
-    const onlineCount = sites.filter((s) => s.status === 'online').length;
-    const updatesTotal = sites.reduce(
-      (sum, s) =>
-        sum +
-        (s.pluginsCount || 0) +
-        (s.themesCount || 0) +
-        (s.translationsCount || 0) +
-        (s.coreUpdate ? 1 : 0),
-      0
-    );
+    const filtered = state.sites.filter((site) => {
+      const updatesCount = getTotalUpdatesCount(site);
+      const isOffline =
+        site.status === 'offline' || site.status === 'error' || site.status === 'auth_error';
 
-    statsEl.innerHTML = `
-      <div class="db-stat">
-        <div class="db-stat__label">${escapeHtml(t('statTotal'))} (${escapeHtml(getLicenseState().plan_label)})</div>
-        <div class="db-stat__value">${sites.length} / ${maxLabel}</div>
-      </div>
-      <div class="db-stat">
-        <div class="db-stat__label">${escapeHtml(t('statOnline'))}</div>
-        <div class="db-stat__value">${onlineCount}</div>
-      </div>
-      <div class="db-stat">
-        <div class="db-stat__label">${escapeHtml(t('statUpdates'))}</div>
-        <div class="db-stat__value">${updatesTotal}</div>
-      </div>
-    `;
+      if (state.filter === 'updates' && !(updatesCount > 0)) return false;
+      if (state.filter === 'offline' && !isOffline) return false;
 
-    const filtered = sites.filter((s) => {
-      const totalUpd =
-        (s.pluginsCount || 0) +
-        (s.themesCount || 0) +
-        (s.translationsCount || 0) +
-        (s.coreUpdate ? 1 : 0);
-
-      if (currentFilter === 'updates' && totalUpd === 0) return false;
-      if (
-        currentFilter === 'offline' &&
-        s.status !== 'offline' &&
-        s.status !== 'error' &&
-        s.status !== 'auth_error'
-      ) {
-        return false;
-      }
-
-      if (query) {
-        const hay = `${s.name} ${s.url} ${s.category || ''} ${s.notes || ''}`.toLowerCase();
-        if (!hay.includes(query)) return false;
+      if (state.searchQuery) {
+        const hay = `${site.name} ${site.url} ${site.category || ''}`.toLowerCase();
+        if (!hay.includes(state.searchQuery)) return false;
       }
       return true;
     });
 
     if (filtered.length === 0) {
-      gridEl.innerHTML = `<div class="owpd-empty">${escapeHtml(t('noMatchingSites'))}</div>`;
+      grid.innerHTML = `<div style="grid-column:1/-1;opacity:0.7;padding:2rem 0;">${escapeHtml(t('noMatchingSites', 'No matching installations found.'))}</div>`;
       return;
     }
 
-    gridEl.innerHTML = filtered
+    grid.innerHTML = filtered
       .map((site) => {
-        const cleanUrl = site.url.replace(/\/$/, '');
+        const isOffline =
+          site.status === 'offline' || site.status === 'error' || site.status === 'auth_error';
         const hasAutoLogin = Boolean(site.username && site.appPassword);
-        const totalUpdates =
-          (site.pluginsCount || 0) +
-          (site.themesCount || 0) +
-          (site.translationsCount || 0) +
-          (site.coreUpdate ? 1 : 0);
+        const updatesCount = getTotalUpdatesCount(site);
 
-        const statusLabel =
-          site.status === 'online'
-            ? t('statusOnline')
-            : site.status === 'auth_error'
-            ? t('statusAuthError')
-            : site.status === 'offline'
-            ? t('statusOffline')
-            : t('statusUnchecked');
+        const statusBadge = isOffline
+          ? `<span class="owpd-badge owpd-badge--danger"><span class="owpd-dot"></span>${escapeHtml(t('statusOffline', 'Offline'))}</span>`
+          : `<span class="owpd-badge owpd-badge--online"><span class="owpd-dot"></span>${escapeHtml(t('statusOnline', 'Online'))}</span>`;
 
+        const wpBadge = site.wpVersion
+          ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>`
+          : '';
+        const phpBadge = site.phpVersion
+          ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion)}</span>`
+          : '';
         const updateBadge =
-          totalUpdates === 1
-            ? t('updateSingle')
-            : totalUpdates > 1
-            ? t('updatePlural', [String(totalUpdates)])
-            : t('upToDate');
+          updatesCount > 0
+            ? `<span class="owpd-badge owpd-badge--updates">${
+                updatesCount === 1
+                  ? escapeHtml(t('updateSingle', '1 Update'))
+                  : escapeHtml(t('updatePlural', '$1 Updates', [updatesCount]))
+              }</span>`
+            : `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Aktuell'))}</span>`;
+
+        const bricksBtn = site.bricksActive
+          ? `<a href="${escapeHtml(site.url)}?bricks=run" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('bricksEditor', 'Bricks Editor'))}</a>`
+          : '';
+
+        const categoryLabel = site.category
+          ? `<div class="db-card__category">${escapeHtml(site.category)}</div>`
+          : '';
+
+        const cleanUrlDisplay = escapeHtml(site.url.replace(/^https?:\/\//, ''));
 
         return `
-          <article class="db-card">
-            <div class="db-card__top">
-              <div>
-                <h2 class="db-card__title">${escapeHtml(site.name)}</h2>
-                <a class="db-card__url" href="${cleanUrl}" target="_blank" rel="noopener">${escapeHtml(cleanUrl.replace(/^https?:\/\//, ''))}</a>
+          <article class="db-card" data-id="${escapeHtml(site.id)}">
+            <div>
+              <div class="db-card__header">
+                <div>
+                  ${categoryLabel}
+                  <h3 class="db-card__title">${escapeHtml(site.name)}</h3>
+                  <a href="${escapeHtml(site.url)}" target="_blank" rel="noopener" class="sp-card__url">${cleanUrlDisplay}</a>
+                </div>
+                ${statusBadge}
               </div>
-              <span class="owpd-badge owpd-badge--${site.status || 'neutral'}">
-                <span class="owpd-dot"></span>${escapeHtml(statusLabel)}
-              </span>
+
+              <div class="db-card__specs" style="margin-top: 1.1rem;">
+                ${wpBadge}
+                ${phpBadge}
+                ${updateBadge}
+              </div>
             </div>
 
-            <div class="db-card__meta">
-              ${site.category ? `<span class="owpd-badge owpd-badge--neutral">${escapeHtml(site.category)}</span>` : ''}
-              ${site.wpVersion ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>` : ''}
-              ${site.phpVersion ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion.split('-')[0])}</span>` : ''}
-              <span class="owpd-badge ${totalUpdates > 0 ? 'owpd-badge--updates' : 'owpd-badge--neutral'}">${escapeHtml(updateBadge)}</span>
-            </div>
-
-            <div class="db-card__actions">
+            <div class="db-card__footer">
               ${
                 hasAutoLogin
-                  ? `<button type="button" class="owpd-btn owpd-btn--success owpd-btn--sm" data-action="autologin" data-site-id="${site.id}">${escapeHtml(t('oneClickLogin'))}</button>`
-                  : `<a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank">WP-Admin</a>`
-              }
-              <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/update-core.php" target="_blank">${escapeHtml(t('updates'))}</a>
-              ${
-                site.bricksActive
-                  ? `<a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/?bricks=run" target="_blank">${escapeHtml(t('bricksEditor'))}</a>`
+                  ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
                   : ''
               }
-              <button type="button" class="owpd-btn owpd-btn--sm" data-edit-site="${site.id}">${escapeHtml(t('detailsArrow'))}</button>
+              <a href="${escapeHtml(site.url)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('adminShort', 'Admin'))}</a>
+              ${bricksBtn}
+              <button type="button" class="owpd-btn owpd-btn--sm" data-open-details="${escapeHtml(site.id)}" style="margin-left: auto;">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
             </div>
           </article>
         `;
       })
       .join('');
-  }
-
-  function escapeHtml(str) {
-    return String(str || '').replace(/[&<>"']/g, (m) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;',
-    }[m]));
   }
 })();
