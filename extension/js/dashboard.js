@@ -841,7 +841,76 @@
       });
     });
   }
+/**
+ * Rendert die Backup-Steuerung im Detail-Modal einer WordPress-Instanz.
+ */
+function renderSiteBackupSection(site, containerEl) {
+  const isPro = window.OWPDLicense && window.OWPDLicense.hasPro();
+  const hasAuth = Boolean(site.username && site.appPassword);
 
+  containerEl.innerHTML = `
+    <div class="owpd-backup-box" style="margin-top: 1.4rem; padding: 1.2rem; border: 1px solid var(--color-border); border-radius: var(--radius-md);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem;">
+        <strong>Backups</strong>
+        <span class="owpd-badge">${isPro ? 'Pro / Ultimate' : 'Pro Feature'}</span>
+      </div>
+
+      <div style="display: flex; gap: 0.8rem; flex-wrap: wrap;">
+        <button type="button" id="btn-backup-db" class="owpd-btn owpd-btn--secondary" ${!hasAuth ? 'disabled' : ''}>
+          🗄️ Database (.sql.gz)
+        </button>
+        <button type="button" id="btn-backup-files" class="owpd-btn owpd-btn--secondary" ${!hasAuth ? 'disabled' : ''}>
+          📦 Files (.zip)
+        </button>
+      </div>
+
+      <div id="owpd-backup-progress" style="margin-top: 0.8rem; font-size: 1.2rem; color: var(--color-text-muted);" hidden></div>
+    </div>
+  `;
+
+  const btnDb = containerEl.querySelector('#btn-backup-db');
+  const btnFiles = containerEl.querySelector('#btn-backup-files');
+  const progressEl = containerEl.querySelector('#owpd-backup-progress');
+
+  const setBusy = (busy) => {
+    btnDb.disabled = busy || !hasAuth;
+    btnFiles.disabled = busy || !hasAuth;
+  };
+
+  const handleBackup = async (type) => {
+    if (!isPro) {
+      alert('Backups (Database & Files) sind ab OWPD Pro verfügbar. Aktiviere deinen Lizenzschlüssel unter Einstellungen.');
+      return;
+    }
+
+    setBusy(true);
+    progressEl.hidden = false;
+    progressEl.textContent = type === 'db' ? 'Erstelle Datenbank-Dump…' : 'Scanne Dateien…';
+
+    try {
+      const onProgress = ({ phase, percent, processed, total }) => {
+        if (phase === 'dumping') progressEl.textContent = `Datenbank wird exportiert (${percent}%)…`;
+        if (phase === 'scanning') progressEl.textContent = 'Dateisystem wird erfasst…';
+        if (phase === 'archiving') progressEl.textContent = `ZIP wird gepackt: ${processed}/${total} Dateien (${percent}%)…`;
+        if (phase === 'downloading') progressEl.textContent = 'Download wird gestartet…';
+        if (phase === 'done') progressEl.textContent = '✓ Backup erfolgreich heruntergeladen.';
+      };
+
+      if (type === 'db') {
+        await window.OWPDBackup.runDatabaseBackup(site, onProgress);
+      } else {
+        await window.OWPDBackup.runFilesBackup(site, onProgress);
+      }
+    } catch (err) {
+      progressEl.textContent = `Fehler: ${err.message}`;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  btnDb.addEventListener('click', () => handleBackup('db'));
+  btnFiles.addEventListener('click', () => handleBackup('files'));
+}
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
