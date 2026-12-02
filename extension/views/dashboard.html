@@ -7,39 +7,40 @@
 -->
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="de" data-theme="system" data-accent="carbon-orange">
 <head>
   <meta charset="UTF-8">
-  <title>OWPD – Olpo's WordPressDock Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OWPD – Dashboard</title>
   <link rel="stylesheet" href="../css/style.css">
-  <script src="../js/themes.js"></script>
 </head>
 <body>
   <div class="db-layout">
+    <!-- SIDEBAR -->
     <aside class="db-sidebar">
       <div class="db-brand">
         <div class="db-brand__left">
           <svg class="owpd-logo" viewBox="0 0 32 32" aria-hidden="true">
             <defs>
               <linearGradient id="dbLogoGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="var(--logo-1)"/>
-                <stop offset="100%" stop-color="var(--logo-2)"/>
+                <stop offset="0%" stop-color="var(--logo-1)"></stop>
+                <stop offset="100%" stop-color="var(--logo-2)"></stop>
               </linearGradient>
             </defs>
-            <rect width="32" height="32" rx="8" fill="url(#dbLogoGrad)"/>
-            <circle cx="14.5" cy="17.5" r="7.5" class="owpd-logo__line"/>
-            <path d="M10.8 15.2 L12.8 20.2 L14.5 16.5 L16.2 20.2 L18.2 15.2" class="owpd-logo__line--w"/>
-            <circle cx="24" cy="8" r="2.6" class="owpd-logo__dot"/>
+            <rect width="32" height="32" rx="8" fill="url(#dbLogoGrad)"></rect>
+            <circle cx="14.5" cy="17.5" r="7.5" class="owpd-logo__line"></circle>
+            <path d="M10.8 15.2 L12.8 20.2 L14.5 16.5 L16.2 20.2 L18.2 15.2" class="owpd-logo__line--w"></path>
+            <circle cx="24" cy="8" r="2.6" class="owpd-logo__dot"></circle>
           </svg>
           <div>
-            <div style="display: flex; align-items: center; gap: 0.6rem;">
-              <div class="db-brand__title">OWPD</div>
-              <span id="db-plan-badge" class="owpd-badge owpd-badge--neutral">Free</span>
-            </div>
+            <div class="db-brand__title">OWPD</div>
             <div class="db-brand__sub">WordPressDock</div>
           </div>
         </div>
-        <button id="db-theme-toggle" class="owpd-btn owpd-btn--sm" data-i18n-title="toggleTheme">◐</button>
+        <div style="display: flex; align-items: center; gap: 0.5rem;">
+          <span class="owpd-badge owpd-badge--neutral" id="db-plan-badge">Free</span>
+          <button type="button" id="db-theme-toggle" class="owpd-btn owpd-btn--sm" title="Switch theme">◐</button>
+        </div>
       </div>
 
       <nav class="db-nav" id="db-category-nav">
@@ -58,6 +59,7 @@
       </div>
     </aside>
 
+    <!-- MAIN CONTENT -->
     <main class="db-main">
       <!-- SITES VIEW -->
       <div id="db-sites-view">
@@ -75,10 +77,67 @@
         <section class="db-grid" id="db-grid"></section>
       </div>
 
+      <!-- DETAIL / EDIT VIEW (ersetzt das bisherige Modal) -->
+      <div id="db-detail-view" hidden>
+        <div class="db-topbar">
+          <div style="display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap;">
+            <button type="button" id="db-detail-back" class="owpd-btn" data-i18n="backToDashboard">← Zurück zum Dashboard</button>
+            <h1 id="modal-title" style="margin: 0; font-size: 2rem; font-weight: 700;">WordPress Installation</h1>
+          </div>
+          <div style="display: flex; gap: 0.8rem; flex-wrap: wrap;" id="detail-topbar-actions"></div>
+        </div>
+
+        <div class="owpd-detail-panel">
+          <div id="modal-live-details" style="margin-bottom: 2rem;"></div>
+
+          <form id="site-form" class="owpd-form-grid">
+            <input type="hidden" id="field-id">
+
+            <div class="owpd-form-group">
+              <label for="field-name" data-i18n="labelName">Project / Site Name *</label>
+              <input type="text" id="field-name" class="owpd-input" data-i18n-placeholder="placeholderName" required>
+            </div>
+
+            <div class="owpd-form-group">
+              <label for="field-category" data-i18n="labelCategory">Category / Tag</label>
+              <input type="text" id="field-category" class="owpd-input" data-i18n-placeholder="placeholderCategory">
+            </div>
+
+            <div class="owpd-form-group owpd-form-group--full">
+              <label for="field-url" data-i18n="labelUrl">WordPress URL *</label>
+              <input type="url" id="field-url" class="owpd-input" placeholder="https://example.de" required>
+            </div>
+
+            <div class="owpd-form-group">
+              <label for="field-username" data-i18n="labelUsername">WP Username (for OWPD Companion)</label>
+              <input type="text" id="field-username" class="owpd-input" placeholder="admin">
+            </div>
+
+            <div class="owpd-form-group">
+              <label for="field-app-password" data-i18n="labelAppPassword">WordPress Application Password</label>
+              <input type="password" id="field-app-password" class="owpd-input" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx">
+            </div>
+
+            <div class="owpd-form-group owpd-form-group--full">
+              <label for="field-notes" data-i18n="labelNotes">Notes</label>
+              <textarea id="field-notes" class="owpd-textarea" rows="3" data-i18n-placeholder="placeholderNotes"></textarea>
+            </div>
+
+            <div class="owpd-form-group--full" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
+              <button type="button" id="modal-delete-btn" class="owpd-btn owpd-btn--danger" data-i18n="deleteSite">Delete installation</button>
+              <div style="display: flex; gap: 1rem;">
+                <button type="button" id="modal-check-btn" class="owpd-btn" data-i18n="testStatusNow">Test status now</button>
+                <button type="submit" class="owpd-btn owpd-btn--primary" data-i18n="save">Save</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
       <!-- SETTINGS VIEW -->
       <div id="db-settings-view" hidden>
         <div class="db-topbar">
-          <h1 style="margin: 0; font-size: 2rem; font-weight: 700;" data-i18n="settingsTitle">Appearance & Settings</h1>
+          <h1 style="margin: 0; font-size: 2rem; font-weight: 700;" data-i18n="settingsTitle">Appearance &amp; Settings</h1>
         </div>
 
         <div class="owpd-settings-panel">
@@ -153,64 +212,10 @@
     </main>
   </div>
 
-  <!-- MODAL: DETAILANSICHT & BEARBEITEN -->
-  <div id="db-modal-backdrop" class="owpd-modal-backdrop">
-    <div class="owpd-modal">
-      <div class="owpd-modal__header">
-        <h2 id="modal-title" style="margin: 0; font-size: 1.8rem;">Installation</h2>
-        <button id="modal-close" class="owpd-btn owpd-btn--sm" data-i18n="modalClose">✕ Close</button>
-      </div>
-
-      <div id="modal-live-details" style="margin-bottom: 2rem;"></div>
-
-      <form id="site-form" class="owpd-form-grid">
-        <input type="hidden" id="field-id">
-
-        <div class="owpd-form-group">
-          <label for="field-name" data-i18n="labelName">Project / Site Name *</label>
-          <input type="text" id="field-name" class="owpd-input" data-i18n-placeholder="placeholderName" required>
-        </div>
-
-        <div class="owpd-form-group">
-          <label for="field-category" data-i18n="labelCategory">Category / Tag</label>
-          <input type="text" id="field-category" class="owpd-input" data-i18n-placeholder="placeholderCategory">
-        </div>
-
-        <div class="owpd-form-group owpd-form-group--full">
-          <label for="field-url" data-i18n="labelUrl">WordPress URL *</label>
-          <input type="url" id="field-url" class="owpd-input" placeholder="https://example.de" required>
-        </div>
-
-        <div class="owpd-form-group">
-          <label for="field-username" data-i18n="labelUsername">WP Username (for OWPD Companion)</label>
-          <input type="text" id="field-username" class="owpd-input" placeholder="admin">
-        </div>
-
-        <div class="owpd-form-group">
-          <label for="field-app-password" data-i18n="labelAppPassword">WordPress Application Password</label>
-          <input type="password" id="field-app-password" class="owpd-input" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx">
-        </div>
-
-        <div class="owpd-form-group owpd-form-group--full">
-          <label for="field-notes" data-i18n="labelNotes">Notes</label>
-          <textarea id="field-notes" class="owpd-textarea" rows="3" data-i18n-placeholder="placeholderNotes"></textarea>
-        </div>
-
-        <div class="owpd-form-group--full" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
-          <button type="button" id="modal-delete-btn" class="owpd-btn owpd-btn--danger" data-i18n="deleteSite">Delete installation</button>
-          <div style="display: flex; gap: 1rem;">
-            <button type="button" id="modal-check-btn" class="owpd-btn" data-i18n="testStatusNow">Test status now</button>
-            <button type="submit" class="owpd-btn owpd-btn--primary" data-i18n="save">Save</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <script src="../js/i18n.js"></script>
+  <script src="../js/themes.js"></script>
   <script src="../js/license.js"></script>
   <script src="../js/backup.js"></script>
   <script src="../js/dashboard.js"></script>
-  
 </body>
 </html>
