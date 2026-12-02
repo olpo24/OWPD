@@ -1,7 +1,7 @@
 /**
  * OWPD - Olpo's WordPressDock
  * Description: Lightweight multi-site dashboard and companion for WordPress.
- * Version: 0.6.0-beta
+ * Version: 0.6.2-beta
  * Author: Ole Poetter
  * Author URI: https://olpo.de
  */
@@ -21,7 +21,6 @@
 
   --border-color: #e4e4e1;
   --border-strong: #c9c9c4;
-  --grid: rgba(17, 17, 19, 0.07);
 
   --text-main: #111113;
   --text-muted: #6b6b73;
@@ -68,7 +67,6 @@
 
   --border-color: #232327;
   --border-strong: #3a3a41;
-  --grid: rgba(255, 255, 255, 0.045);
 
   --text-main: #ededef;
   --text-muted: #8b8b94;
@@ -109,8 +107,6 @@ body {
   letter-spacing: -0.005em;
   color: var(--text-main);
   background-color: var(--bg-body);
-  background-image: radial-gradient(circle at 1px 1px, var(--grid) 1px, transparent 0);
-  background-size: 22px 22px;
 }
 
 /* --- Carbon SVG Logo --- */
@@ -170,7 +166,7 @@ body {
 }
 
 .owpd-btn--sm {
-  padding: 0.4rem 0.8rem;
+  padding: 0.4rem 0.85rem;
   font-size: 1.15rem;
 }
 
@@ -188,15 +184,24 @@ body {
   color: var(--on-primary);
 }
 
+.owpd-btn--login,
 .owpd-btn--success {
-  background: transparent;
-  border-color: var(--success-soft);
+  background: var(--success-soft);
+  border-color: rgba(19, 138, 75, 0.28);
   color: var(--success);
+  font-weight: 600;
 }
 
+.owpd-btn--login:hover,
 .owpd-btn--success:hover {
-  background: var(--success-soft);
+  background: var(--success);
   border-color: var(--success);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .owpd-btn--login:hover,
+[data-theme="dark"] .owpd-btn--success:hover {
+  color: #051b11;
 }
 
 .owpd-btn--danger {
@@ -248,6 +253,7 @@ body {
 }
 
 .owpd-badge--offline,
+.owpd-badge--danger,
 .owpd-badge--error,
 .owpd-badge--auth_error {
   background: var(--danger-soft);
@@ -283,6 +289,95 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .owpd-badge--online .owpd-dot { animation: none; }
+}
+
+/* --- IDENTISCHE SITE-KARTEN (Sidepanel & Dashboard) --- */
+.owpd-card,
+.sp-card,
+.db-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 1.35rem 1.45rem;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transform: none !important;
+  transition: border-color var(--transition);
+}
+
+.owpd-card:hover,
+.sp-card:hover,
+.db-card:hover {
+  border-color: var(--primary);
+}
+
+.owpd-card__top,
+.sp-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.owpd-card__identity {
+  min-width: 0;
+}
+
+.owpd-card__category {
+  font: 500 0.95rem var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin-bottom: 0.2rem;
+}
+
+.owpd-card__name,
+.sp-card__name {
+  font-size: 1.4rem;
+  font-weight: 600;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.owpd-card__url,
+.sp-card__url {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  word-break: break-all;
+  margin-top: 0.2rem;
+}
+
+.owpd-card__url:hover,
+.sp-card__url:hover {
+  color: var(--primary);
+}
+
+.owpd-card__meta,
+.sp-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.owpd-card__actions,
+.sp-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 1.1rem;
+  padding-top: 0.95rem;
+  border-top: 1px dashed var(--border-color);
+}
+
+.owpd-card__details-btn {
+  margin-left: auto;
 }
 
 /* --- SIDE PANEL LAYOUT --- */
@@ -375,70 +470,6 @@ body {
   flex-direction: column;
   gap: 1rem;
   padding: 1.2rem 1.4rem 2.4rem;
-}
-
-.sp-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 1.2rem 1.3rem;
-  box-shadow: none;
-  transform: none !important;
-  transition: border-color var(--transition);
-}
-
-.sp-card:hover {
-  border-color: var(--primary);
-}
-
-.sp-card__top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.8rem;
-}
-
-.sp-card__name {
-  font-size: 1.4rem;
-  font-weight: 600;
-  margin: 0;
-}
-
-.sp-card__url {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 1.15rem;
-  color: var(--text-muted);
-  text-decoration: none;
-  word-break: break-all;
-  margin-top: 0.2rem;
-}
-
-.sp-card__url:hover {
-  color: var(--primary);
-}
-
-.sp-card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.9rem;
-}
-
-.sp-card__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  margin-top: 1rem;
-  padding-top: 0.9rem;
-  border-top: 1px dashed var(--border-color);
-}
-
-.sp-card__quicklinks {
-  display: flex;
-  gap: 0.5rem;
 }
 
 /* --- FULLSCREEN DASHBOARD LAYOUT --- */
@@ -586,60 +617,8 @@ body {
 
 .db-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(34rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(33rem, 1fr));
   gap: 1.6rem;
-}
-
-.db-card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 1.8rem;
-  box-shadow: none;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 1.4rem;
-  transition: border-color var(--transition);
-}
-
-.db-card:hover {
-  border-color: var(--primary);
-}
-
-.db-card__header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1rem;
-}
-
-.db-card__title {
-  margin: 0;
-  font-size: 1.6rem;
-  font-weight: 600;
-}
-
-.db-card__category {
-  font: 500 1rem var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--primary);
-  margin-bottom: 0.25rem;
-}
-
-.db-card__specs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-
-.db-card__footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.7rem;
-  padding-top: 1.2rem;
-  border-top: 1px dashed var(--border-color);
 }
 
 /* --- SETTINGS VIEW & THEME/COLOR PICKER --- */
@@ -825,6 +804,7 @@ body {
   border: 1px dashed var(--border-color);
   border-radius: var(--radius-md);
 }
+
 /* --- Notification Toggle Rows --- */
 .owpd-toggle-list {
   display: flex;
