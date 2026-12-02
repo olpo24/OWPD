@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.3-beta
+ * Version: 0.6.1-beta
  */
 
 (() => {
@@ -41,7 +41,6 @@
     prefs: { ...DEFAULT_PREFS },
     filter: 'all', // 'all' | 'updates' | 'offline' | 'settings'
     searchQuery: '',
-    activeDetailSiteId: null, // null = Übersicht/Settings, string = Site-ID, '__new__' = Neue Installation
   };
 
   // ---------------------------------------------------------------------------
@@ -150,7 +149,7 @@
     if (window.location.hash.startsWith('#site=')) {
       const targetId = decodeURIComponent(window.location.hash.slice(6));
       const found = state.sites.find((s) => s.id === targetId);
-      if (found) openSiteView(found);
+      if (found) openSiteModal(found);
     }
   }
 
@@ -180,14 +179,6 @@
           : [];
         renderStats();
         renderGrid();
-
-        if (state.activeDetailSiteId && state.activeDetailSiteId !== '__new__') {
-          const updatedSite = state.sites.find((s) => s.id === state.activeDetailSiteId);
-          if (updatedSite) {
-            renderModalLiveDetails(updatedSite);
-            renderModalBackupSection(updatedSite);
-          }
-        }
       }
 
       if (changes[STORAGE_KEYS.THEME_MODE] || changes[STORAGE_KEYS.ACCENT_COLOR]) {
@@ -204,7 +195,7 @@
     await loadData();
     syncThemeAndAccentUI();
     bindNavigation();
-    bindTopbarAndDetailView();
+    bindTopbarAndModal();
     bindSettingsControls();
     bindLicenseControls();
     bindJsonExportImportControls();
@@ -218,20 +209,13 @@
   async function loadData() {
     const data = await storageGet([
       STORAGE_KEYS.SITES,
-      'owpd_sites',
       STORAGE_KEYS.THEME_MODE,
       STORAGE_KEYS.ACCENT_COLOR,
       STORAGE_KEYS.NOTIFY_OFFLINE,
       STORAGE_KEYS.NOTIFY_UPDATES,
     ]);
 
-    if (Array.isArray(data[STORAGE_KEYS.SITES])) {
-      state.sites = data[STORAGE_KEYS.SITES];
-    } else if (Array.isArray(data.owpd_sites)) {
-      state.sites = data.owpd_sites;
-    } else {
-      state.sites = [];
-    }
+    state.sites = Array.isArray(data[STORAGE_KEYS.SITES]) ? data[STORAGE_KEYS.SITES] : [];
 
     state.prefs = {
       themeMode: data[STORAGE_KEYS.THEME_MODE] || DEFAULT_PREFS.themeMode,
@@ -261,6 +245,12 @@
       }));
     }
     return FALLBACK_ACCENTS;
+  }
+
+  function getActiveAccentHex() {
+    const currentId = state.prefs.accentColor || 'carbon-orange';
+    const match = getAccentOptions().find((opt) => opt.id === currentId);
+    return match ? match.color : '#e8501f';
   }
 
   function renderAccentSwatches() {
@@ -436,26 +426,18 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Sidebar Navigation & Views (Sites / Detail / Settings)
+  // Sidebar Navigation & Views
   // ---------------------------------------------------------------------------
 
   function switchView(filter) {
     state.filter = filter;
-    state.activeDetailSiteId = null;
-
-    if (window.location.hash.startsWith('#site=')) {
-      history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
 
     document.querySelectorAll('#db-category-nav .db-nav__item').forEach((btn) => {
       btn.classList.toggle('db-nav__item--active', btn.dataset.filter === filter);
     });
 
     const sitesView = document.getElementById('db-sites-view');
-    const detailView = document.getElementById('db-detail-view');
     const settingsView = document.getElementById('db-settings-view');
-
-    if (detailView) detailView.hidden = true;
 
     if (filter === 'settings') {
       if (sitesView) sitesView.hidden = true;
@@ -466,10 +448,6 @@
       if (settingsView) settingsView.hidden = true;
       renderGrid();
     }
-  }
-
-  function closeSiteView() {
-    switchView(state.filter === 'settings' ? 'all' : state.filter);
   }
 
   function bindNavigation() {
@@ -491,21 +469,26 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Topbar, Suche & Detail-Ansicht (#db-detail-view / #site-form)
+  // Topbar, Suche & Modal (#db-modal-backdrop / #site-form)
   // ---------------------------------------------------------------------------
 
-  function bindTopbarAndDetailView() {
+  function closeSiteModal() {
+    const backdrop = document.getElementById('db-modal-backdrop');
+    if (backdrop) {
+      backdrop.classList.remove('owpd-modal-backdrop--open', 'is-open', 'open');
+    }
+    if (window.location.hash.startsWith('#site=')) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }
+
+  function bindTopbarAndModal() {
     const searchInput = document.getElementById('db-search');
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
         state.searchQuery = e.target.value.trim().toLowerCase();
         renderGrid();
       });
-    }
-
-    const backBtn = document.getElementById('db-detail-back');
-    if (backBtn) {
-      backBtn.addEventListener('click', closeSiteView);
     }
 
     const addBtn = document.getElementById('db-add-btn');
@@ -525,7 +508,7 @@
           switchView('settings');
           return;
         }
-        openSiteView(null);
+        openSiteModal(null);
       });
     }
 
@@ -541,9 +524,20 @@
       });
     }
 
+    const backdrop = document.getElementById('db-modal-backdrop');
+    const closeBtn = document.getElementById('modal-close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', closeSiteModal);
+    }
+    if (backdrop) {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeSiteModal();
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state.activeDetailSiteId) {
-        closeSiteView();
+      if (e.key === 'Escape' && backdrop?.classList.contains('owpd-modal-backdrop--open')) {
+        closeSiteModal();
       }
     });
 
@@ -592,7 +586,7 @@
         }
 
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
-        closeSiteView();
+        closeSiteModal();
         renderStats();
         renderGrid();
         showToast(t('save', 'Saved'), 'success');
@@ -607,7 +601,7 @@
         if (!id || !confirm(t('confirmDelete', 'Really delete this installation?'))) return;
         state.sites = state.sites.filter((s) => s.id !== id);
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
-        closeSiteView();
+        closeSiteModal();
         renderStats();
         renderGrid();
         showToast(t('deleteSite', 'Delete installation'), 'info');
@@ -626,18 +620,18 @@
         checkBtn.disabled = false;
         checkBtn.textContent = origText;
         if (res && res.site) {
-          openSiteView(res.site);
+          openSiteModal(res.site);
         }
       });
     }
 
-    // Delegated Click-Handler für alle Karten- & Detail-Buttons (1-Click Login & Details)
+    // Delegated Click-Handler für alle Karten-Buttons (1-Click Login & Details)
     document.body.addEventListener('click', (e) => {
       const detailsBtn = e.target.closest('[data-open-details], [data-edit-site], [data-action="edit"], [data-action="details"]');
       if (detailsBtn) {
         const siteId = detailsBtn.dataset.openDetails || detailsBtn.dataset.editSite || detailsBtn.dataset.id;
         const site = state.sites.find((s) => s.id === siteId);
-        if (site) openSiteView(site);
+        if (site) openSiteModal(site);
         return;
       }
 
@@ -752,22 +746,9 @@
     `;
   }
 
-  function openSiteView(site = null) {
-    const sitesView = document.getElementById('db-sites-view');
-    const detailView = document.getElementById('db-detail-view');
-    const settingsView = document.getElementById('db-settings-view');
-    if (!detailView) return;
-
-    state.activeDetailSiteId = site ? site.id : '__new__';
-
-    if (sitesView) sitesView.hidden = true;
-    if (settingsView) settingsView.hidden = true;
-    detailView.hidden = false;
-
-    const backBtn = document.getElementById('db-detail-back');
-    if (backBtn) {
-      backBtn.textContent = t('backToDashboard', '← Zurück zum Dashboard');
-    }
+  function openSiteModal(site = null) {
+    const backdrop = document.getElementById('db-modal-backdrop');
+    if (!backdrop) return;
 
     document.getElementById('modal-title').textContent = site
       ? site.name
@@ -784,25 +765,6 @@
       notesEl.value = site ? site.notes || '' : '';
     }
 
-    const topbarActions = document.getElementById('detail-topbar-actions');
-    if (topbarActions) {
-      if (site && site.url) {
-        const cleanUrl = site.url.replace(/\/$/, '');
-        const hasAutoLogin = Boolean(site.username && site.appPassword);
-        topbarActions.innerHTML = `
-          ${
-            hasAutoLogin
-              ? `<button type="button" class="owpd-btn owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
-              : ''
-          }
-          <a href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn">WP-Admin ↗</a>
-          <a href="${cleanUrl}/" target="_blank" rel="noopener" class="owpd-btn">Frontend ↗</a>
-        `;
-      } else {
-        topbarActions.innerHTML = '';
-      }
-    }
-
     const deleteBtn = document.getElementById('modal-delete-btn');
     const checkBtn = document.getElementById('modal-check-btn');
     if (deleteBtn) deleteBtn.hidden = !site;
@@ -811,7 +773,7 @@
     renderModalLiveDetails(site);
     renderModalBackupSection(site);
 
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    backdrop.classList.add('owpd-modal-backdrop--open', 'is-open', 'open');
   }
 
   // ---------------------------------------------------------------------------
@@ -844,14 +806,17 @@
     backupWrapper.hidden = false;
     const isPro = hasProOrUltimate();
     const hasAuth = Boolean(site.username && site.appPassword);
+    const accentColor = getActiveAccentHex();
+
+    const proBadgeHtml = isPro
+      ? `<span class="owpd-badge owpd-badge--neutral">Pro / Ultimate</span>`
+      : `<span class="owpd-badge owpd-badge--pro-accent" style="background: color-mix(in srgb, var(--accent, ${accentColor}) 16%, transparent); color: var(--accent, ${accentColor}); border: 1px solid color-mix(in srgb, var(--accent, ${accentColor}) 45%, transparent); font-weight: 600;">Pro Feature</span>`;
 
     backupWrapper.innerHTML = `
       <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface-alt);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
           <strong style="font-size: 1.35rem;">Backups</strong>
-          <span class="owpd-badge owpd-badge--neutral">
-            ${isPro ? 'Pro / Ultimate' : 'Pro Feature 🔒'}
-          </span>
+          ${proBadgeHtml}
         </div>
 
         <div style="display: flex; gap: 0.8rem; flex-wrap: wrap;">
@@ -861,7 +826,7 @@
             class="owpd-btn owpd-btn--sm ${isPro ? '' : 'is-locked'}"
             ${isPro && !hasAuth ? 'disabled' : ''}
           >
-            🗄️ Database (.sql.gz) ${isPro ? '' : '🔒'}
+            🗄️ Database (.sql.gz)
           </button>
 
           <button
@@ -870,7 +835,7 @@
             class="owpd-btn owpd-btn--sm ${isPro ? '' : 'is-locked'}"
             ${isPro && !hasAuth ? 'disabled' : ''}
           >
-            📦 Files (.zip) ${isPro ? '' : '🔒'}
+            📦 Files (.zip)
           </button>
         </div>
 
@@ -897,6 +862,7 @@
 
     const startBackup = async (type) => {
       if (!isPro) {
+        closeSiteModal();
         promptUpgrade('Database & Files Backups', 'Pro');
         return;
       }
@@ -1011,7 +977,7 @@
     if (exportBtn) {
       exportBtn.addEventListener('click', () => {
         const payload = {
-          version: '0.6.3-beta',
+          version: '0.6.1-beta',
           exportedAt: new Date().toISOString(),
           sites: state.sites,
           prefs: state.prefs,
@@ -1019,187 +985,4 @@
 
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `owpd-backup-${new Date().toISOString().slice(0, 10)}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-      });
-    }
-
-    if (importInput) {
-      importInput.addEventListener('change', async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-
-        try {
-          const parsed = JSON.parse(await file.text());
-          const importedSites = Array.isArray(parsed) ? parsed : parsed.sites;
-          if (!Array.isArray(importedSites)) {
-            throw new Error(t('invalidFormat', 'Invalid JSON format'));
-          }
-
-          state.sites = importedSites;
-          if (parsed && !Array.isArray(parsed) && parsed.prefs) {
-            state.prefs = { ...DEFAULT_PREFS, ...parsed.prefs };
-          }
-
-          await storageSet({
-            [STORAGE_KEYS.SITES]: state.sites,
-            [STORAGE_KEYS.THEME_MODE]: state.prefs.themeMode,
-            [STORAGE_KEYS.ACCENT_COLOR]: state.prefs.accentColor,
-            [STORAGE_KEYS.NOTIFY_OFFLINE]: state.prefs.notifyOffline,
-            [STORAGE_KEYS.NOTIFY_UPDATES]: state.prefs.notifyUpdates,
-          });
-
-          syncThemeAndAccentUI();
-          renderStats();
-          renderGrid();
-          showToast(
-            t('importSuccess', '$1 installations imported.', [state.sites.length]),
-            'success'
-          );
-        } catch (err) {
-          showToast(
-            t('importFailed', 'Import failed: $1', [err.message || 'Invalid JSON']),
-            'error'
-          );
-        } finally {
-          importInput.value = '';
-        }
-      });
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Rendering: Stats (#db-stats) & Carbon Cards (#db-grid)
-  // ---------------------------------------------------------------------------
-
-  function getTotalUpdatesCount(site) {
-    if (typeof site.updatesCount === 'number') return site.updatesCount;
-    return (
-      (site.pluginsCount || 0) +
-      (site.themesCount || 0) +
-      (site.translationsCount || 0) +
-      (site.coreUpdate ? 1 : 0)
-    );
-  }
-
-  function renderStats() {
-    const statsEl = document.getElementById('db-stats');
-    if (!statsEl) return;
-
-    const total = state.sites.length;
-    const maxSites = getMaxSites();
-    const maxLabel = maxSites >= 9999 ? '∞' : maxSites;
-    const withUpdates = state.sites.filter((s) => getTotalUpdatesCount(s) > 0).length;
-    const offline = state.sites.filter(
-      (s) => s.status === 'offline' || s.status === 'error' || s.status === 'auth_error'
-    ).length;
-
-    statsEl.innerHTML = `
-      <div class="db-stat-card">
-        <div class="db-stat-card__label">${escapeHtml(t('statTotal', 'Total Installations'))} (${escapeHtml(getLicenseState().plan_label)})</div>
-        <div class="db-stat-card__value">${total} / ${maxLabel}</div>
-      </div>
-      <div class="db-stat-card">
-        <div class="db-stat-card__label">${escapeHtml(t('statUpdates', 'Pending Updates'))}</div>
-        <div class="db-stat-card__value">${withUpdates}</div>
-      </div>
-      <div class="db-stat-card">
-        <div class="db-stat-card__label">${escapeHtml(t('navOffline', 'Offline / Errors'))}</div>
-        <div class="db-stat-card__value">${offline}</div>
-      </div>
-    `;
-  }
-
-  function renderGrid() {
-    const grid = document.getElementById('db-grid');
-    if (!grid) return;
-
-    const filtered = state.sites.filter((site) => {
-      const updatesCount = getTotalUpdatesCount(site);
-      const isOffline =
-        site.status === 'offline' || site.status === 'error' || site.status === 'auth_error';
-
-      if (state.filter === 'updates' && !(updatesCount > 0)) return false;
-      if (state.filter === 'offline' && !isOffline) return false;
-
-      if (state.searchQuery) {
-        const hay = `${site.name} ${site.url} ${site.category || ''} ${site.notes || ''} ${site.wpVersion || ''} ${site.phpVersion || ''}`.toLowerCase();
-        if (!hay.includes(state.searchQuery)) return false;
-      }
-      return true;
-    });
-
-    if (filtered.length === 0) {
-      grid.innerHTML = `<div style="grid-column:1/-1;opacity:0.7;padding:2rem 0;">${escapeHtml(t('noMatchingSites', 'No matching installations found.'))}</div>`;
-      return;
-    }
-
-    grid.innerHTML = filtered
-      .map((site) => {
-        const cleanUrl = site.url.replace(/\/$/, '');
-        const cleanDomain = cleanUrl.replace(/^https?:\/\//, '');
-        const isOffline =
-          site.status === 'offline' || site.status === 'error' || site.status === 'auth_error';
-        const hasAutoLogin = Boolean(site.username && site.appPassword);
-        const updatesCount = getTotalUpdatesCount(site);
-
-        const statusBadge = isOffline
-          ? `<span class="owpd-badge owpd-badge--danger"><span class="owpd-dot"></span>${escapeHtml(t('statusOffline', 'Offline'))}</span>`
-          : `<span class="owpd-badge owpd-badge--online"><span class="owpd-dot"></span>${escapeHtml(t('statusOnline', 'Online'))}</span>`;
-
-        const wpBadge = site.wpVersion
-          ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>`
-          : '';
-
-        const phpBadge = site.phpVersion
-          ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion)}</span>`
-          : '';
-
-        const updateBadge =
-          updatesCount > 0
-            ? `<span class="owpd-badge owpd-badge--updates">${
-                updatesCount === 1
-                  ? escapeHtml(t('updateSingle', '1 Update'))
-                  : escapeHtml(t('updatePlural', '$1 Updates', [updatesCount]))
-              }</span>`
-            : site.companionActive
-            ? `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Aktuell'))}</span>`
-            : '';
-
-        return `
-          <article class="owpd-card db-card" data-id="${escapeHtml(site.id)}">
-            <div>
-              <div class="owpd-card__top sp-card__top">
-                <div class="owpd-card__identity">
-                  <h3 class="owpd-card__name sp-card__name">${escapeHtml(site.name)}</h3>
-                  <a href="${cleanUrl}/" target="_blank" rel="noopener" class="owpd-card__url sp-card__url">
-                    ${escapeHtml(cleanDomain)}
-                  </a>
-                </div>
-                ${statusBadge}
-              </div>
-
-              <div class="owpd-card__meta sp-card__meta">
-                ${wpBadge}
-                ${phpBadge}
-                ${updateBadge}
-              </div>
-            </div>
-
-            <div class="owpd-card__actions sp-card__actions">
-              ${
-                hasAutoLogin
-                  ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
-                  : `<a href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm owpd-btn--primary">${escapeHtml(t('adminShort', 'Admin'))}</a>`
-              }
-              <button type="button" class="owpd-btn owpd-btn--sm owpd-card__details-btn" data-open-details="${escapeHtml(site.id)}">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
-            </div>
-          </article>
-        `;
-      })
-      .join('');
-  }
-})();
+        const a = document.createElement
