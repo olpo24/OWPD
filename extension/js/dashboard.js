@@ -11,22 +11,33 @@
 
   const STORAGE_KEYS = {
     SITES: 'sites',
-    SETTINGS: 'owpd_settings',
+    THEME_MODE: 'themeMode',
+    ACCENT_COLOR: 'accentColor',
+    NOTIFY_OFFLINE: 'notifyOffline',
+    NOTIFY_UPDATES: 'notifyUpdates',
   };
 
-  const DEFAULT_SETTINGS = {
-    theme: 'system',
-    accent: 'blue',
+  const DEFAULT_PREFS = {
+    themeMode: 'system',
+    accentColor: 'carbon-orange',
     notifyOffline: true,
     notifyUpdates: true,
   };
 
+  const FALLBACK_ACCENTS = [
+    { id: 'carbon-orange', i18nKey: 'accentOrange', fallback: 'Signal Orange', color: '#e8501f' },
+    { id: 'electric-cobalt', i18nKey: 'accentCobalt', fallback: 'Electric Cobalt', color: '#2563eb' },
+    { id: 'emerald-mint', i18nKey: 'accentEmerald', fallback: 'Emerald Terminal', color: '#059669' },
+    { id: 'amber-volt', i18nKey: 'accentAmber', fallback: 'Amber Volt', color: '#d97706' },
+    { id: 'cyber-violet', i18nKey: 'accentViolet', fallback: 'Hyper Violet', color: '#7c3aed' },
+    { id: 'crimson-rose', i18nKey: 'accentCrimson', fallback: 'Crimson Pulse', color: '#e11d48' },
+  ];
+
   let state = {
     sites: [],
-    settings: { ...DEFAULT_SETTINGS },
+    prefs: { ...DEFAULT_PREFS },
     filter: 'all', // 'all' | 'updates' | 'offline' | 'settings'
     searchQuery: '',
-    editingSiteId: null,
   };
 
   // ---------------------------------------------------------------------------
@@ -60,6 +71,15 @@
       out = out.replace(`$${idx + 1}`, val);
     });
     return out;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
   }
 
   // ---------------------------------------------------------------------------
@@ -135,6 +155,7 @@
 
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
+
       if (changes[STORAGE_KEYS.SITES]) {
         state.sites = Array.isArray(changes[STORAGE_KEYS.SITES].newValue)
           ? changes[STORAGE_KEYS.SITES].newValue
@@ -142,14 +163,20 @@
         renderStats();
         renderGrid();
       }
-      if (changes[STORAGE_KEYS.SETTINGS]) {
-        state.settings = { ...DEFAULT_SETTINGS, ...(changes[STORAGE_KEYS.SETTINGS].newValue || {}) };
-        applyThemeAndAccent();
+
+      if (changes[STORAGE_KEYS.THEME_MODE] || changes[STORAGE_KEYS.ACCENT_COLOR]) {
+        if (changes[STORAGE_KEYS.THEME_MODE]) {
+          state.prefs.themeMode = changes[STORAGE_KEYS.THEME_MODE].newValue || 'system';
+        }
+        if (changes[STORAGE_KEYS.ACCENT_COLOR]) {
+          state.prefs.accentColor = changes[STORAGE_KEYS.ACCENT_COLOR].newValue || 'carbon-orange';
+        }
+        syncThemeAndAccentUI();
       }
     });
 
     await loadData();
-    applyThemeAndAccent();
+    syncThemeAndAccentUI();
     bindNavigation();
     bindTopbarAndModal();
     bindSettingsControls();
@@ -162,7 +189,15 @@
   });
 
   async function loadData() {
-    const data = await storageGet([STORAGE_KEYS.SITES, 'owpd_sites', STORAGE_KEYS.SETTINGS]);
+    const data = await storageGet([
+      STORAGE_KEYS.SITES,
+      'owpd_sites',
+      STORAGE_KEYS.THEME_MODE,
+      STORAGE_KEYS.ACCENT_COLOR,
+      STORAGE_KEYS.NOTIFY_OFFLINE,
+      STORAGE_KEYS.NOTIFY_UPDATES,
+    ]);
+
     if (Array.isArray(data[STORAGE_KEYS.SITES])) {
       state.sites = data[STORAGE_KEYS.SITES];
     } else if (Array.isArray(data.owpd_sites)) {
@@ -170,29 +205,79 @@
     } else {
       state.sites = [];
     }
-    state.settings = { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
+
+    state.prefs = {
+      themeMode: data[STORAGE_KEYS.THEME_MODE] || DEFAULT_PREFS.themeMode,
+      accentColor: data[STORAGE_KEYS.ACCENT_COLOR] || DEFAULT_PREFS.accentColor,
+      notifyOffline:
+        data[STORAGE_KEYS.NOTIFY_OFFLINE] !== undefined
+          ? Boolean(data[STORAGE_KEYS.NOTIFY_OFFLINE])
+          : DEFAULT_PREFS.notifyOffline,
+      notifyUpdates:
+        data[STORAGE_KEYS.NOTIFY_UPDATES] !== undefined
+          ? Boolean(data[STORAGE_KEYS.NOTIFY_UPDATES])
+          : DEFAULT_PREFS.notifyUpdates,
+    };
   }
 
   // ---------------------------------------------------------------------------
-  // Theme & Akzentfarben (für alle Tarife inkl. Free aktiv)
+  // Theme & Akzentfarben (synchron mit js/themes.js)
   // ---------------------------------------------------------------------------
 
-  function applyThemeAndAccent() {
-    const effectiveAccent = state.settings.accent || 'blue';
+  function getAccentOptions() {
+    if (window.OWPD_ACCENTS && typeof window.OWPD_ACCENTS === 'object') {
+      return Object.entries(window.OWPD_ACCENTS).map(([id, cfg]) => ({
+        id,
+        i18nKey: cfg.i18nKey || '',
+        fallback: cfg.label || cfg.name || id,
+        color: cfg.primary || cfg.light?.primary || '#e8501f',
+      }));
+    }
+    return FALLBACK_ACCENTS;
+  }
 
-    if (window.OWPDThemes && typeof window.OWPDThemes.apply === 'function') {
-      window.OWPDThemes.apply({
-        theme: state.settings.theme || 'system',
-        accent: effectiveAccent,
-      });
+  function renderAccentSwatches() {
+    const grid = document.getElementById('settings-accent-grid');
+    if (!grid) return;
+
+    const currentAccent = state.prefs.accentColor || 'carbon-orange';
+    const options = getAccentOptions();
+
+    grid.innerHTML = options
+      .map((opt) => {
+        const isActive = opt.id === currentAccent;
+        const label = opt.i18nKey ? t(opt.i18nKey, opt.fallback) : opt.fallback;
+        return `
+          <button
+            type="button"
+            class="owpd-swatch-btn ${isActive ? 'owpd-swatch-btn--active' : ''}"
+            data-accent="${escapeHtml(opt.id)}"
+          >
+            <span class="owpd-swatch-btn__dot" style="background-color:${escapeHtml(opt.color)};"></span>
+            <span>${escapeHtml(label)}</span>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  function syncThemeAndAccentUI() {
+    if (typeof window.applyThemeAndAccent === 'function') {
+      window.applyThemeAndAccent(state.prefs.themeMode, state.prefs.accentColor);
+    } else if (window.OWPDThemes && typeof window.OWPDThemes.applyTheme === 'function') {
+      window.OWPDThemes.applyTheme(state.prefs.themeMode, state.prefs.accentColor);
     } else {
-      document.documentElement.dataset.theme = state.settings.theme || 'system';
-      document.documentElement.dataset.accent = effectiveAccent;
+      document.documentElement.dataset.theme = state.prefs.themeMode;
+      document.documentElement.dataset.accent = state.prefs.accentColor;
     }
 
     document.querySelectorAll('#settings-theme-group [data-theme-choice]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.themeChoice === (state.settings.theme || 'system'));
+      const active = btn.dataset.themeChoice === state.prefs.themeMode;
+      btn.classList.toggle('is-active', active);
+      btn.classList.toggle('owpd-segmented__btn--active', active);
     });
+
+    renderAccentSwatches();
   }
 
   // ---------------------------------------------------------------------------
@@ -353,10 +438,10 @@
     if (themeToggle) {
       themeToggle.addEventListener('click', async () => {
         const order = ['system', 'light', 'dark'];
-        const next = order[(order.indexOf(state.settings.theme) + 1) % order.length];
-        state.settings.theme = next;
-        await storageSet({ [STORAGE_KEYS.SETTINGS]: state.settings });
-        applyThemeAndAccent();
+        const next = order[(order.indexOf(state.prefs.themeMode) + 1) % order.length];
+        state.prefs.themeMode = next;
+        await storageSet({ [STORAGE_KEYS.THEME_MODE]: next });
+        syncThemeAndAccentUI();
       });
     }
   }
@@ -490,6 +575,40 @@
     }
   }
 
+  function renderModalLiveDetails(site) {
+    const detailsEl = document.getElementById('modal-live-details');
+    if (!detailsEl) return;
+
+    if (!site || !site.id) {
+      detailsEl.innerHTML = '';
+      return;
+    }
+
+    const isOffline = site.status === 'offline' || site.status === 'error' || site.status === 'auth_error';
+    const statusBadge = isOffline
+      ? `<span class="owpd-badge owpd-badge--danger"><span class="owpd-dot"></span>${escapeHtml(t('statusOffline', 'Offline'))}</span>`
+      : `<span class="owpd-badge owpd-badge--online"><span class="owpd-dot"></span>${escapeHtml(t('statusOnline', 'Online'))}</span>`;
+
+    const wpBadge = site.wpVersion
+      ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>`
+      : '';
+    const phpBadge = site.phpVersion
+      ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion)}</span>`
+      : '';
+    const bricksBadge = site.bricksActive
+      ? `<span class="owpd-badge owpd-badge--neutral">Bricks</span>`
+      : '';
+
+    detailsEl.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:0.6rem;align-items:center;">
+        ${statusBadge}
+        ${wpBadge}
+        ${phpBadge}
+        ${bricksBadge}
+      </div>
+    `;
+  }
+
   function openSiteModal(site = null) {
     const backdrop = document.getElementById('db-modal-backdrop');
     if (!backdrop) return;
@@ -514,6 +633,7 @@
     if (deleteBtn) deleteBtn.hidden = !site;
     if (checkBtn) checkBtn.hidden = !site;
 
+    renderModalLiveDetails(site);
     renderModalBackupSection(site);
     backdrop.classList.add('is-open');
   }
@@ -544,10 +664,10 @@
     const hasAuth = Boolean(site.username && site.appPassword);
 
     backupWrapper.innerHTML = `
-      <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border, rgba(148,163,184,0.25)); border-radius: 0.8rem; background: rgba(148,163,184,0.06);">
+      <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface-alt);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
           <strong style="font-size: 1.35rem;">Backups</strong>
-          <span class="owpd-badge" style="font-size: 1.1rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: rgba(148,163,184,0.2);">
+          <span class="owpd-badge owpd-badge--neutral">
             ${isPro ? 'Pro / Ultimate' : 'Pro Feature 🔒'}
           </span>
         </div>
@@ -574,13 +694,13 @@
 
         ${
           !hasAuth
-            ? `<div style="margin-top: 0.7rem; font-size: 1.2rem; opacity: 0.75;">
+            ? `<div style="margin-top: 0.7rem; font-size: 1.2rem; color: var(--text-muted);">
                  Hinterlege WP-Benutzername &amp; Application Password, um Backups zu starten.
                </div>`
             : ''
         }
 
-        <div id="modal-backup-status" style="margin-top: 0.8rem; font-size: 1.25rem; opacity: 0.9;" hidden></div>
+        <div id="modal-backup-status" style="margin-top: 0.8rem; font-size: 1.2rem; font-family: var(--font-mono);" hidden></div>
       </div>
     `;
 
@@ -608,7 +728,7 @@
 
       setButtonsDisabled(true);
       statusEl.hidden = false;
-      statusEl.style.color = '';
+      statusEl.style.color = 'var(--text-main)';
       statusEl.textContent =
         type === 'db' ? 'Erstelle Datenbank-Dump (.sql.gz)…' : 'Scanne Dateisystem…';
 
@@ -622,7 +742,7 @@
         } else if (phase === 'downloading') {
           statusEl.textContent = 'Backup wird heruntergeladen…';
         } else if (phase === 'done') {
-          statusEl.style.color = '#16a34a';
+          statusEl.style.color = 'var(--success)';
           statusEl.textContent = '✓ Backup erfolgreich heruntergeladen und auf dem Server bereinigt.';
         }
       };
@@ -636,7 +756,7 @@
           showToast('Files-Backup (.zip) abgeschlossen.', 'success');
         }
       } catch (err) {
-        statusEl.style.color = '#dc2626';
+        statusEl.style.color = 'var(--danger)';
         statusEl.textContent = `Fehler: ${err.message}`;
         showToast(`Backup fehlgeschlagen: ${err.message}`, 'error');
       } finally {
@@ -655,9 +775,9 @@
   function bindSettingsControls() {
     document.querySelectorAll('#settings-theme-group [data-theme-choice]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        state.settings.theme = btn.dataset.themeChoice;
-        await storageSet({ [STORAGE_KEYS.SETTINGS]: state.settings });
-        applyThemeAndAccent();
+        state.prefs.themeMode = btn.dataset.themeChoice;
+        await storageSet({ [STORAGE_KEYS.THEME_MODE]: state.prefs.themeMode });
+        syncThemeAndAccentUI();
       });
     });
 
@@ -667,27 +787,27 @@
         const swatch = e.target.closest('[data-accent]');
         if (!swatch) return;
 
-        state.settings.accent = swatch.dataset.accent;
-        await storageSet({ [STORAGE_KEYS.SETTINGS]: state.settings });
-        applyThemeAndAccent();
+        state.prefs.accentColor = swatch.dataset.accent;
+        await storageSet({ [STORAGE_KEYS.ACCENT_COLOR]: state.prefs.accentColor });
+        syncThemeAndAccentUI();
       });
     }
 
     const notifyOffline = document.getElementById('setting-notify-offline');
     if (notifyOffline) {
-      notifyOffline.checked = Boolean(state.settings.notifyOffline);
+      notifyOffline.checked = Boolean(state.prefs.notifyOffline);
       notifyOffline.addEventListener('change', async (e) => {
-        state.settings.notifyOffline = e.target.checked;
-        await storageSet({ [STORAGE_KEYS.SETTINGS]: state.settings });
+        state.prefs.notifyOffline = e.target.checked;
+        await storageSet({ [STORAGE_KEYS.NOTIFY_OFFLINE]: state.prefs.notifyOffline });
       });
     }
 
     const notifyUpdates = document.getElementById('setting-notify-updates');
     if (notifyUpdates) {
-      notifyUpdates.checked = Boolean(state.settings.notifyUpdates);
+      notifyUpdates.checked = Boolean(state.prefs.notifyUpdates);
       notifyUpdates.addEventListener('change', async (e) => {
-        state.settings.notifyUpdates = e.target.checked;
-        await storageSet({ [STORAGE_KEYS.SETTINGS]: state.settings });
+        state.prefs.notifyUpdates = e.target.checked;
+        await storageSet({ [STORAGE_KEYS.NOTIFY_UPDATES]: state.prefs.notifyUpdates });
       });
     }
 
@@ -701,7 +821,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Export / Import JSON (für alle Tarife inkl. Free aktiv)
+  // Export / Import JSON
   // ---------------------------------------------------------------------------
 
   function bindJsonExportImportControls() {
@@ -714,7 +834,7 @@
           version: '0.6.0-beta',
           exportedAt: new Date().toISOString(),
           sites: state.sites,
-          settings: state.settings,
+          prefs: state.prefs,
         };
 
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -739,14 +859,19 @@
           }
 
           state.sites = parsed.sites;
-          if (parsed.settings) state.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+          if (parsed.prefs) {
+            state.prefs = { ...DEFAULT_PREFS, ...parsed.prefs };
+          }
 
           await storageSet({
             [STORAGE_KEYS.SITES]: state.sites,
-            [STORAGE_KEYS.SETTINGS]: state.settings,
+            [STORAGE_KEYS.THEME_MODE]: state.prefs.themeMode,
+            [STORAGE_KEYS.ACCENT_COLOR]: state.prefs.accentColor,
+            [STORAGE_KEYS.NOTIFY_OFFLINE]: state.prefs.notifyOffline,
+            [STORAGE_KEYS.NOTIFY_UPDATES]: state.prefs.notifyUpdates,
           });
 
-          applyThemeAndAccent();
+          syncThemeAndAccentUI();
           renderStats();
           renderGrid();
           showToast(
@@ -766,8 +891,13 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Rendering: Stats (#db-stats) & Grid (#db-grid)
+  // Rendering: Stats (#db-stats) & Carbon Cards (#db-grid)
   // ---------------------------------------------------------------------------
+
+  function getTotalUpdatesCount(site) {
+    if (typeof site.updatesCount === 'number') return site.updatesCount;
+    return (site.pluginsCount || 0) + (site.themesCount || 0) + (site.coreUpdate ? 1 : 0);
+  }
 
   function renderStats() {
     const statsEl = document.getElementById('db-stats');
@@ -776,8 +906,10 @@
     const total = state.sites.length;
     const maxSites = getMaxSites();
     const maxLabel = maxSites >= 9999 ? '∞' : maxSites;
-    const withUpdates = state.sites.filter((s) => (s.updatesCount || 0) > 0).length;
-    const offline = state.sites.filter((s) => s.status === 'offline' || s.status === 'error').length;
+    const withUpdates = state.sites.filter((s) => getTotalUpdatesCount(s) > 0).length;
+    const offline = state.sites.filter(
+      (s) => s.status === 'offline' || s.status === 'error' || s.status === 'auth_error'
+    ).length;
 
     statsEl.innerHTML = `
       <div class="db-stat-card">
@@ -800,10 +932,13 @@
     if (!grid) return;
 
     const filtered = state.sites.filter((site) => {
-      if (state.filter === 'updates' && !(site.updatesCount > 0)) return false;
-      if (state.filter === 'offline' && site.status !== 'offline' && site.status !== 'error') {
-        return false;
-      }
+      const updatesCount = getTotalUpdatesCount(site);
+      const isOffline =
+        site.status === 'offline' || site.status === 'error' || site.status === 'auth_error';
+
+      if (state.filter === 'updates' && !(updatesCount > 0)) return false;
+      if (state.filter === 'offline' && !isOffline) return false;
+
       if (state.searchQuery) {
         const hay = `${site.name} ${site.url} ${site.category || ''}`.toLowerCase();
         if (!hay.includes(state.searchQuery)) return false;
@@ -818,34 +953,68 @@
 
     grid.innerHTML = filtered
       .map((site) => {
-        const statusDot =
-          site.status === 'offline' || site.status === 'error' ? '🔴' : '🟢';
+        const isOffline =
+          site.status === 'offline' || site.status === 'error' || site.status === 'auth_error';
         const hasAutoLogin = Boolean(site.username && site.appPassword);
+        const updatesCount = getTotalUpdatesCount(site);
+
+        const statusBadge = isOffline
+          ? `<span class="owpd-badge owpd-badge--danger"><span class="owpd-dot"></span>${escapeHtml(t('statusOffline', 'Offline'))}</span>`
+          : `<span class="owpd-badge owpd-badge--online"><span class="owpd-dot"></span>${escapeHtml(t('statusOnline', 'Online'))}</span>`;
+
+        const wpBadge = site.wpVersion
+          ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>`
+          : '';
+        const phpBadge = site.phpVersion
+          ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion)}</span>`
+          : '';
         const updateBadge =
-          (site.updatesCount || 0) > 0
-            ? `<span class="owpd-badge owpd-badge--warn">${site.updatesCount === 1 ? escapeHtml(t('updateSingle', '1 Update')) : escapeHtml(t('updatePlural', '$1 Updates', [site.updatesCount]))}</span>`
-            : '';
+          updatesCount > 0
+            ? `<span class="owpd-badge owpd-badge--updates">${
+                updatesCount === 1
+                  ? escapeHtml(t('updateSingle', '1 Update'))
+                  : escapeHtml(t('updatePlural', '$1 Updates', [updatesCount]))
+              }</span>`
+            : `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Aktuell'))}</span>`;
+
         const bricksBtn = site.bricksActive
           ? `<a href="${escapeHtml(site.url)}?bricks=run" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('bricksEditor', 'Bricks Editor'))}</a>`
           : '';
 
+        const categoryLabel = site.category
+          ? `<div class="db-card__category">${escapeHtml(site.category)}</div>`
+          : '';
+
+        const cleanUrlDisplay = escapeHtml(site.url.replace(/^https?:\/\//, ''));
+
         return `
-          <article class="db-card" data-id="${site.id}">
-            <div class="db-card__header">
-              <div>
-                <h3 class="db-card__title">${statusDot} ${escapeHtml(site.name)} ${updateBadge}</h3>
-                <a href="${escapeHtml(site.url)}" target="_blank" rel="noopener" class="db-card__url">${escapeHtml(site.url)}</a>
+          <article class="db-card" data-id="${escapeHtml(site.id)}">
+            <div>
+              <div class="db-card__header">
+                <div>
+                  ${categoryLabel}
+                  <h3 class="db-card__title">${escapeHtml(site.name)}</h3>
+                  <a href="${escapeHtml(site.url)}" target="_blank" rel="noopener" class="sp-card__url">${cleanUrlDisplay}</a>
+                </div>
+                ${statusBadge}
               </div>
-              <button type="button" class="owpd-btn owpd-btn--sm" data-action="edit" data-id="${site.id}">✎</button>
+
+              <div class="db-card__specs" style="margin-top: 1.1rem;">
+                ${wpBadge}
+                ${phpBadge}
+                ${updateBadge}
+              </div>
             </div>
-            <div class="db-card__actions" style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-top:1.2rem;">
-              <a href="${escapeHtml(site.url)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('adminShort', 'Admin'))}</a>
+
+            <div class="db-card__footer">
               ${
                 hasAutoLogin
-                  ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--success" data-action="autologin" data-id="${site.id}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
+                  ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
                   : ''
               }
+              <a href="${escapeHtml(site.url)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('adminShort', 'Admin'))}</a>
               ${bricksBtn}
+              <button type="button" class="owpd-btn owpd-btn--sm" data-action="edit" data-id="${escapeHtml(site.id)}" style="margin-left: auto;">${escapeHtml(t('detailsBtn', 'Details & Backups →'))}</button>
             </div>
           </article>
         `;
@@ -853,7 +1022,7 @@
       .join('');
 
     grid.querySelectorAll('[data-action]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', () => {
         const site = state.sites.find((s) => s.id === btn.dataset.id);
         if (!site) return;
 
@@ -881,14 +1050,5 @@
         }
       });
     });
-  }
-
-  function escapeHtml(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
   }
 })();
