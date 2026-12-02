@@ -41,6 +41,7 @@
     prefs: { ...DEFAULT_PREFS },
     filter: 'all', // 'all' | 'updates' | 'offline' | 'settings'
     searchQuery: '',
+    activeDetailSiteId: null,
   };
 
   // ---------------------------------------------------------------------------
@@ -149,7 +150,7 @@
     if (window.location.hash.startsWith('#site=')) {
       const targetId = decodeURIComponent(window.location.hash.slice(6));
       const found = state.sites.find((s) => s.id === targetId);
-      if (found) openSiteModal(found);
+      if (found) openSiteDetail(found);
     }
   }
 
@@ -166,6 +167,10 @@
       renderLicenseUI();
       renderStats();
       renderGrid();
+      if (state.activeDetailSiteId) {
+        const currentSite = state.sites.find((s) => s.id === state.activeDetailSiteId);
+        if (currentSite) renderDetailBackupSection(currentSite);
+      }
     });
 
     window.addEventListener('hashchange', handleDeepLink);
@@ -179,6 +184,10 @@
           : [];
         renderStats();
         renderGrid();
+        if (state.activeDetailSiteId) {
+          const updatedSite = state.sites.find((s) => s.id === state.activeDetailSiteId);
+          if (updatedSite) renderDetailLiveDetails(updatedSite);
+        }
       }
 
       if (changes[STORAGE_KEYS.THEME_MODE] || changes[STORAGE_KEYS.ACCENT_COLOR]) {
@@ -189,13 +198,17 @@
           state.prefs.accentColor = changes[STORAGE_KEYS.ACCENT_COLOR].newValue || 'carbon-orange';
         }
         syncThemeAndAccentUI();
+        if (state.activeDetailSiteId) {
+          const currentSite = state.sites.find((s) => s.id === state.activeDetailSiteId);
+          if (currentSite) renderDetailBackupSection(currentSite);
+        }
       }
     });
 
     await loadData();
     syncThemeAndAccentUI();
     bindNavigation();
-    bindTopbarAndModal();
+    bindTopbarAndDetailView();
     bindSettingsControls();
     bindLicenseControls();
     bindJsonExportImportControls();
@@ -426,18 +439,26 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Sidebar Navigation & Views
+  // Sidebar Navigation & Views (#db-sites-view / #db-detail-view / #db-settings-view)
   // ---------------------------------------------------------------------------
 
   function switchView(filter) {
     state.filter = filter;
+    state.activeDetailSiteId = null;
+
+    if (window.location.hash.startsWith('#site=')) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
 
     document.querySelectorAll('#db-category-nav .db-nav__item').forEach((btn) => {
       btn.classList.toggle('db-nav__item--active', btn.dataset.filter === filter);
     });
 
     const sitesView = document.getElementById('db-sites-view');
+    const detailView = document.getElementById('db-detail-view');
     const settingsView = document.getElementById('db-settings-view');
+
+    if (detailView) detailView.hidden = true;
 
     if (filter === 'settings') {
       if (sitesView) sitesView.hidden = true;
@@ -448,6 +469,10 @@
       if (settingsView) settingsView.hidden = true;
       renderGrid();
     }
+  }
+
+  function closeSiteDetail() {
+    switchView(state.filter === 'settings' ? 'all' : state.filter);
   }
 
   function bindNavigation() {
@@ -469,20 +494,10 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Topbar, Suche & Modal (#db-modal-backdrop / #site-form)
+  // Topbar, Suche & Detail-View (#db-detail-view / #site-form)
   // ---------------------------------------------------------------------------
 
-  function closeSiteModal() {
-    const backdrop = document.getElementById('db-modal-backdrop');
-    if (backdrop) {
-      backdrop.classList.remove('owpd-modal-backdrop--open', 'is-open', 'open');
-    }
-    if (window.location.hash.startsWith('#site=')) {
-      history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
-  }
-
-  function bindTopbarAndModal() {
+  function bindTopbarAndDetailView() {
     const searchInput = document.getElementById('db-search');
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
@@ -508,7 +523,7 @@
           switchView('settings');
           return;
         }
-        openSiteModal(null);
+        openSiteDetail(null);
       });
     }
 
@@ -524,20 +539,15 @@
       });
     }
 
-    const backdrop = document.getElementById('db-modal-backdrop');
-    const closeBtn = document.getElementById('modal-close');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', closeSiteModal);
-    }
-    if (backdrop) {
-      backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) closeSiteModal();
-      });
+    const backBtn = document.getElementById('db-detail-back');
+    if (backBtn) {
+      backBtn.addEventListener('click', closeSiteDetail);
     }
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && backdrop?.classList.contains('owpd-modal-backdrop--open')) {
-        closeSiteModal();
+      const detailView = document.getElementById('db-detail-view');
+      if (e.key === 'Escape' && detailView && !detailView.hidden) {
+        closeSiteDetail();
       }
     });
 
@@ -586,7 +596,7 @@
         }
 
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
-        closeSiteModal();
+        closeSiteDetail();
         renderStats();
         renderGrid();
         showToast(t('save', 'Saved'), 'success');
@@ -601,7 +611,7 @@
         if (!id || !confirm(t('confirmDelete', 'Really delete this installation?'))) return;
         state.sites = state.sites.filter((s) => s.id !== id);
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
-        closeSiteModal();
+        closeSiteDetail();
         renderStats();
         renderGrid();
         showToast(t('deleteSite', 'Delete installation'), 'info');
@@ -620,18 +630,18 @@
         checkBtn.disabled = false;
         checkBtn.textContent = origText;
         if (res && res.site) {
-          openSiteModal(res.site);
+          openSiteDetail(res.site);
         }
       });
     }
 
-    // Delegated Click-Handler für alle Karten-Buttons (1-Click Login & Details)
+    // Delegated Click-Handler für alle Buttons (1-Click Login & Details)
     document.body.addEventListener('click', (e) => {
       const detailsBtn = e.target.closest('[data-open-details], [data-edit-site], [data-action="edit"], [data-action="details"]');
       if (detailsBtn) {
         const siteId = detailsBtn.dataset.openDetails || detailsBtn.dataset.editSite || detailsBtn.dataset.id;
         const site = state.sites.find((s) => s.id === siteId);
-        if (site) openSiteModal(site);
+        if (site) openSiteDetail(site);
         return;
       }
 
@@ -660,7 +670,7 @@
     });
   }
 
-  function renderModalLiveDetails(site) {
+  function renderDetailLiveDetails(site) {
     const detailsEl = document.getElementById('modal-live-details');
     if (!detailsEl) return;
 
@@ -746,9 +756,13 @@
     `;
   }
 
-  function openSiteModal(site = null) {
-    const backdrop = document.getElementById('db-modal-backdrop');
-    if (!backdrop) return;
+  function openSiteDetail(site = null) {
+    const sitesView = document.getElementById('db-sites-view');
+    const settingsView = document.getElementById('db-settings-view');
+    const detailView = document.getElementById('db-detail-view');
+    if (!detailView) return;
+
+    state.activeDetailSiteId = site ? site.id : null;
 
     document.getElementById('modal-title').textContent = site
       ? site.name
@@ -765,22 +779,43 @@
       notesEl.value = site ? site.notes || '' : '';
     }
 
+    const topbarActions = document.getElementById('detail-topbar-actions');
+    if (topbarActions) {
+      if (site && site.url) {
+        const cleanUrl = site.url.replace(/\/+$/, '');
+        const hasAutoLogin = Boolean(site.username && site.appPassword);
+        topbarActions.innerHTML = `
+          ${
+            hasAutoLogin
+              ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
+              : ''
+          }
+          <a href="${escapeHtml(cleanUrl)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('adminShort', 'Admin'))}</a>
+          <a href="${escapeHtml(cleanUrl)}/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">Frontend ↗</a>
+        `;
+      } else {
+        topbarActions.innerHTML = '';
+      }
+    }
+
     const deleteBtn = document.getElementById('modal-delete-btn');
     const checkBtn = document.getElementById('modal-check-btn');
     if (deleteBtn) deleteBtn.hidden = !site;
     if (checkBtn) checkBtn.hidden = !site;
 
-    renderModalLiveDetails(site);
-    renderModalBackupSection(site);
+    renderDetailLiveDetails(site);
+    renderDetailBackupSection(site);
 
-    backdrop.classList.add('owpd-modal-backdrop--open', 'is-open', 'open');
+    if (sitesView) sitesView.hidden = true;
+    if (settingsView) settingsView.hidden = true;
+    detailView.hidden = false;
   }
 
   // ---------------------------------------------------------------------------
   // Pro & Ultimate Feature: Database (.sql.gz) & Files (.zip) Backups
   // ---------------------------------------------------------------------------
 
-  function renderModalBackupSection(site) {
+  function renderDetailBackupSection(site) {
     const detailsEl = document.getElementById('modal-live-details');
     const siteForm = document.getElementById('site-form');
     const anchorEl = detailsEl || siteForm;
@@ -862,7 +897,6 @@
 
     const startBackup = async (type) => {
       if (!isPro) {
-        closeSiteModal();
         promptUpgrade('Database & Files Backups', 'Pro');
         return;
       }
@@ -1129,10 +1163,6 @@
               }</span>`
             : `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Aktuell'))}</span>`;
 
-        const bricksBtn = site.bricksActive
-          ? `<a href="${escapeHtml(site.url)}?bricks=run" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('bricksEditor', 'Bricks Editor'))}</a>`
-          : '';
-
         const categoryLabel = site.category
           ? `<div class="db-card__category">${escapeHtml(site.category)}</div>`
           : '';
@@ -1165,7 +1195,6 @@
                   : ''
               }
               <a href="${escapeHtml(site.url)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('adminShort', 'Admin'))}</a>
-              ${bricksBtn}
               <button type="button" class="owpd-btn owpd-btn--sm" data-open-details="${escapeHtml(site.id)}" style="margin-left: auto;">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
             </div>
           </article>
