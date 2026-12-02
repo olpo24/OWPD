@@ -219,12 +219,13 @@
           <div class="sp-active-context__links">
             ${
               isWpAdmin
-                ? `<a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/" target="_blank" rel="noopener">Frontend ↗</a>`
+                ? `<a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/" target="_blank" rel="noopener">Frontend ↗</a>
+                   <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener">WP-Admin</a>`
                 : hasAutoLogin
-                ? `<button type="button" class="owpd-btn owpd-btn--login owpd-btn--sm" id="sp-context-autologin" data-site-id="${escapeHtml(matched.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
+                ? `<button type="button" class="owpd-btn owpd-btn--login owpd-btn--sm" id="sp-context-autologin" data-site-id="${escapeHtml(matched.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>
+                   <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener">WP-Admin</a>`
                 : `<a class="owpd-btn owpd-btn--primary owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener">WP-Admin</a>`
             }
-            <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/plugins.php" target="_blank" rel="noopener">${escapeHtml(t('plugins', 'Plugins'))}</a>
           </div>
         </div>
       `;
