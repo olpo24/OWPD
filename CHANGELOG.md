@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.5-beta] - 2026-12-02
+
+- Improved: Add backup.js script to dashboard.html
+- Improved: Update dashboard.js
+- Improved: Add OWPD Backup Module for database and file backups
+- Improved: Add backup functionality with REST API endpoints
+- Improved: Add login token functionality for auto-login
+- Improved: Add REST API endpoint for system status
+- Improved: Add authentication and CORS handling in auth.php
+- Improved: Refactor Companion Plugin
+- Improved: Refactor dashboard.js by cleaning up comments and adding status badges
+- Improved: Update sidepanel.js
+- Improved: Update theme handling to use themeMode
+- Improved: Update version and refactor theme handling
+
 ## [0.5.4-beta] - 2026-11-27
 
 - Improved: Refactor messages.json to clean up structure
