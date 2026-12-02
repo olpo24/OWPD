@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.0-beta
+ * Version: 0.6.2-beta
  */
 
 (() => {
@@ -774,7 +774,6 @@
     renderModalLiveDetails(site);
     renderModalBackupSection(site);
 
-    // Exakte Klasse aus css/style.css setzen
     backdrop.classList.add('owpd-modal-backdrop--open', 'is-open', 'open');
   }
 
@@ -976,7 +975,7 @@
     if (exportBtn) {
       exportBtn.addEventListener('click', () => {
         const payload = {
-          version: '0.6.1-beta',
+          version: '0.6.2-beta',
           exportedAt: new Date().toISOString(),
           sites: state.sites,
           prefs: state.prefs,
@@ -1091,7 +1090,7 @@
       if (state.filter === 'offline' && !isOffline) return false;
 
       if (state.searchQuery) {
-        const hay = `${site.name} ${site.url} ${site.category || ''} ${site.notes || ''}`.toLowerCase();
+        const hay = `${site.name} ${site.url} ${site.category || ''} ${site.notes || ''} ${site.wpVersion || ''} ${site.phpVersion || ''}`.toLowerCase();
         if (!hay.includes(state.searchQuery)) return false;
       }
       return true;
@@ -1104,6 +1103,8 @@
 
     grid.innerHTML = filtered
       .map((site) => {
+        const cleanUrl = site.url.replace(/\/$/, '');
+        const cleanDomain = cleanUrl.replace(/^https?:\/\//, '');
         const isOffline =
           site.status === 'offline' || site.status === 'error' || site.status === 'auth_error';
         const hasAutoLogin = Boolean(site.username && site.appPassword);
@@ -1116,9 +1117,11 @@
         const wpBadge = site.wpVersion
           ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>`
           : '';
+
         const phpBadge = site.phpVersion
           ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion)}</span>`
           : '';
+
         const updateBadge =
           updatesCount > 0
             ? `<span class="owpd-badge owpd-badge--updates">${
@@ -1126,46 +1129,43 @@
                   ? escapeHtml(t('updateSingle', '1 Update'))
                   : escapeHtml(t('updatePlural', '$1 Updates', [updatesCount]))
               }</span>`
-            : `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Aktuell'))}</span>`;
+            : site.companionActive
+            ? `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Aktuell'))}</span>`
+            : '';
 
         const bricksBtn = site.bricksActive
-          ? `<a href="${escapeHtml(site.url)}?bricks=run" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('bricksEditor', 'Bricks Editor'))}</a>`
+          ? `<a href="${cleanUrl}/?bricks=run" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">Bricks</a>`
           : '';
-
-        const categoryLabel = site.category
-          ? `<div class="db-card__category">${escapeHtml(site.category)}</div>`
-          : '';
-
-        const cleanUrlDisplay = escapeHtml(site.url.replace(/^https?:\/\//, ''));
 
         return `
-          <article class="db-card" data-id="${escapeHtml(site.id)}">
+          <article class="owpd-card db-card" data-id="${escapeHtml(site.id)}">
             <div>
-              <div class="db-card__header">
-                <div>
-                  ${categoryLabel}
-                  <h3 class="db-card__title">${escapeHtml(site.name)}</h3>
-                  <a href="${escapeHtml(site.url)}" target="_blank" rel="noopener" class="sp-card__url">${cleanUrlDisplay}</a>
+              <div class="owpd-card__top sp-card__top">
+                <div class="owpd-card__identity">
+                  <h3 class="owpd-card__name sp-card__name">${escapeHtml(site.name)}</h3>
+                  <a href="${cleanUrl}/" target="_blank" rel="noopener" class="owpd-card__url sp-card__url">
+                    ${escapeHtml(cleanDomain)}
+                  </a>
                 </div>
                 ${statusBadge}
               </div>
 
-              <div class="db-card__specs" style="margin-top: 1.1rem;">
+              <div class="owpd-card__meta sp-card__meta">
                 ${wpBadge}
                 ${phpBadge}
                 ${updateBadge}
               </div>
             </div>
 
-            <div class="db-card__footer">
+            <div class="owpd-card__actions sp-card__actions">
               ${
                 hasAutoLogin
                   ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
-                  : ''
+                  : `<a href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm owpd-btn--primary">${escapeHtml(t('adminShort', 'Admin'))}</a>`
               }
-              <a href="${escapeHtml(site.url)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('adminShort', 'Admin'))}</a>
+              <a href="${cleanUrl}/wp-admin/update-core.php" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('updates', 'Updates'))}</a>
               ${bricksBtn}
-              <button type="button" class="owpd-btn owpd-btn--sm" data-open-details="${escapeHtml(site.id)}" style="margin-left: auto;">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
+              <button type="button" class="owpd-btn owpd-btn--sm owpd-card__details-btn" data-open-details="${escapeHtml(site.id)}">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
             </div>
           </article>
         `;
