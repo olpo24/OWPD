@@ -310,7 +310,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Site-Karten (.owpd-card) – identisch zu Dashboard & Live-Vorschau
+  // Site-Karten (.owpd-card)
   // ---------------------------------------------------------------------------
 
   function renderSitesList() {
@@ -364,10 +364,6 @@
             ? `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Aktuell'))}</span>`
             : '';
 
-        const bricksBtn = site.bricksActive
-          ? `<a href="${cleanUrl}/?bricks=run" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">Bricks</a>`
-          : '';
-
         return `
           <article class="owpd-card sp-card" data-id="${escapeHtml(site.id)}">
             <div>
@@ -394,8 +390,6 @@
                   ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
                   : `<a href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm owpd-btn--primary">${escapeHtml(t('adminShort', 'Admin'))}</a>`
               }
-              <a href="${cleanUrl}/wp-admin/update-core.php" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('updates', 'Updates'))}</a>
-              ${bricksBtn}
               <button type="button" class="owpd-btn owpd-btn--sm owpd-card__details-btn" data-open-details="${escapeHtml(site.id)}">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
             </div>
           </article>
