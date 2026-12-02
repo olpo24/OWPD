@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.2-beta
+ * Version: 0.6.3-beta
  */
 
 (() => {
@@ -41,6 +41,7 @@
     prefs: { ...DEFAULT_PREFS },
     filter: 'all', // 'all' | 'updates' | 'offline' | 'settings'
     searchQuery: '',
+    activeDetailSiteId: null, // null = Übersicht/Settings, string = Site-ID, '__new__' = Neue Installation
   };
 
   // ---------------------------------------------------------------------------
@@ -149,7 +150,7 @@
     if (window.location.hash.startsWith('#site=')) {
       const targetId = decodeURIComponent(window.location.hash.slice(6));
       const found = state.sites.find((s) => s.id === targetId);
-      if (found) openSiteModal(found);
+      if (found) openSiteView(found);
     }
   }
 
@@ -179,6 +180,14 @@
           : [];
         renderStats();
         renderGrid();
+
+        if (state.activeDetailSiteId && state.activeDetailSiteId !== '__new__') {
+          const updatedSite = state.sites.find((s) => s.id === state.activeDetailSiteId);
+          if (updatedSite) {
+            renderModalLiveDetails(updatedSite);
+            renderModalBackupSection(updatedSite);
+          }
+        }
       }
 
       if (changes[STORAGE_KEYS.THEME_MODE] || changes[STORAGE_KEYS.ACCENT_COLOR]) {
@@ -195,7 +204,7 @@
     await loadData();
     syncThemeAndAccentUI();
     bindNavigation();
-    bindTopbarAndModal();
+    bindTopbarAndDetailView();
     bindSettingsControls();
     bindLicenseControls();
     bindJsonExportImportControls();
@@ -427,18 +436,26 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Sidebar Navigation & Views
+  // Sidebar Navigation & Views (Sites / Detail / Settings)
   // ---------------------------------------------------------------------------
 
   function switchView(filter) {
     state.filter = filter;
+    state.activeDetailSiteId = null;
+
+    if (window.location.hash.startsWith('#site=')) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
 
     document.querySelectorAll('#db-category-nav .db-nav__item').forEach((btn) => {
       btn.classList.toggle('db-nav__item--active', btn.dataset.filter === filter);
     });
 
     const sitesView = document.getElementById('db-sites-view');
+    const detailView = document.getElementById('db-detail-view');
     const settingsView = document.getElementById('db-settings-view');
+
+    if (detailView) detailView.hidden = true;
 
     if (filter === 'settings') {
       if (sitesView) sitesView.hidden = true;
@@ -449,6 +466,10 @@
       if (settingsView) settingsView.hidden = true;
       renderGrid();
     }
+  }
+
+  function closeSiteView() {
+    switchView(state.filter === 'settings' ? 'all' : state.filter);
   }
 
   function bindNavigation() {
@@ -470,26 +491,21 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Topbar, Suche & Modal (#db-modal-backdrop / #site-form)
+  // Topbar, Suche & Detail-Ansicht (#db-detail-view / #site-form)
   // ---------------------------------------------------------------------------
 
-  function closeSiteModal() {
-    const backdrop = document.getElementById('db-modal-backdrop');
-    if (backdrop) {
-      backdrop.classList.remove('owpd-modal-backdrop--open', 'is-open', 'open');
-    }
-    if (window.location.hash.startsWith('#site=')) {
-      history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
-  }
-
-  function bindTopbarAndModal() {
+  function bindTopbarAndDetailView() {
     const searchInput = document.getElementById('db-search');
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
         state.searchQuery = e.target.value.trim().toLowerCase();
         renderGrid();
       });
+    }
+
+    const backBtn = document.getElementById('db-detail-back');
+    if (backBtn) {
+      backBtn.addEventListener('click', closeSiteView);
     }
 
     const addBtn = document.getElementById('db-add-btn');
@@ -509,7 +525,7 @@
           switchView('settings');
           return;
         }
-        openSiteModal(null);
+        openSiteView(null);
       });
     }
 
@@ -525,20 +541,9 @@
       });
     }
 
-    const backdrop = document.getElementById('db-modal-backdrop');
-    const closeBtn = document.getElementById('modal-close');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', closeSiteModal);
-    }
-    if (backdrop) {
-      backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) closeSiteModal();
-      });
-    }
-
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && backdrop?.classList.contains('owpd-modal-backdrop--open')) {
-        closeSiteModal();
+      if (e.key === 'Escape' && state.activeDetailSiteId) {
+        closeSiteView();
       }
     });
 
@@ -587,7 +592,7 @@
         }
 
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
-        closeSiteModal();
+        closeSiteView();
         renderStats();
         renderGrid();
         showToast(t('save', 'Saved'), 'success');
@@ -602,7 +607,7 @@
         if (!id || !confirm(t('confirmDelete', 'Really delete this installation?'))) return;
         state.sites = state.sites.filter((s) => s.id !== id);
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
-        closeSiteModal();
+        closeSiteView();
         renderStats();
         renderGrid();
         showToast(t('deleteSite', 'Delete installation'), 'info');
@@ -621,18 +626,18 @@
         checkBtn.disabled = false;
         checkBtn.textContent = origText;
         if (res && res.site) {
-          openSiteModal(res.site);
+          openSiteView(res.site);
         }
       });
     }
 
-    // Delegated Click-Handler für alle Karten-Buttons (1-Click Login & Details)
+    // Delegated Click-Handler für alle Karten- & Detail-Buttons (1-Click Login & Details)
     document.body.addEventListener('click', (e) => {
       const detailsBtn = e.target.closest('[data-open-details], [data-edit-site], [data-action="edit"], [data-action="details"]');
       if (detailsBtn) {
         const siteId = detailsBtn.dataset.openDetails || detailsBtn.dataset.editSite || detailsBtn.dataset.id;
         const site = state.sites.find((s) => s.id === siteId);
-        if (site) openSiteModal(site);
+        if (site) openSiteView(site);
         return;
       }
 
@@ -747,9 +752,22 @@
     `;
   }
 
-  function openSiteModal(site = null) {
-    const backdrop = document.getElementById('db-modal-backdrop');
-    if (!backdrop) return;
+  function openSiteView(site = null) {
+    const sitesView = document.getElementById('db-sites-view');
+    const detailView = document.getElementById('db-detail-view');
+    const settingsView = document.getElementById('db-settings-view');
+    if (!detailView) return;
+
+    state.activeDetailSiteId = site ? site.id : '__new__';
+
+    if (sitesView) sitesView.hidden = true;
+    if (settingsView) settingsView.hidden = true;
+    detailView.hidden = false;
+
+    const backBtn = document.getElementById('db-detail-back');
+    if (backBtn) {
+      backBtn.textContent = t('backToDashboard', '← Zurück zum Dashboard');
+    }
 
     document.getElementById('modal-title').textContent = site
       ? site.name
@@ -766,6 +784,25 @@
       notesEl.value = site ? site.notes || '' : '';
     }
 
+    const topbarActions = document.getElementById('detail-topbar-actions');
+    if (topbarActions) {
+      if (site && site.url) {
+        const cleanUrl = site.url.replace(/\/$/, '');
+        const hasAutoLogin = Boolean(site.username && site.appPassword);
+        topbarActions.innerHTML = `
+          ${
+            hasAutoLogin
+              ? `<button type="button" class="owpd-btn owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
+              : ''
+          }
+          <a href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn">WP-Admin ↗</a>
+          <a href="${cleanUrl}/" target="_blank" rel="noopener" class="owpd-btn">Frontend ↗</a>
+        `;
+      } else {
+        topbarActions.innerHTML = '';
+      }
+    }
+
     const deleteBtn = document.getElementById('modal-delete-btn');
     const checkBtn = document.getElementById('modal-check-btn');
     if (deleteBtn) deleteBtn.hidden = !site;
@@ -774,7 +811,7 @@
     renderModalLiveDetails(site);
     renderModalBackupSection(site);
 
-    backdrop.classList.add('owpd-modal-backdrop--open', 'is-open', 'open');
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   // ---------------------------------------------------------------------------
@@ -860,7 +897,6 @@
 
     const startBackup = async (type) => {
       if (!isPro) {
-        closeSiteModal();
         promptUpgrade('Database & Files Backups', 'Pro');
         return;
       }
@@ -975,7 +1011,7 @@
     if (exportBtn) {
       exportBtn.addEventListener('click', () => {
         const payload = {
-          version: '0.6.2-beta',
+          version: '0.6.3-beta',
           exportedAt: new Date().toISOString(),
           sites: state.sites,
           prefs: state.prefs,
