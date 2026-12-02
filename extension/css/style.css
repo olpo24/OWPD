@@ -716,41 +716,13 @@ body {
   border: 2px solid rgba(255, 255, 255, 0.25);
 }
 
-/* --- MODAL --- */
-.owpd-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--backdrop);
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
-  z-index: 100;
-}
-
-.owpd-modal-backdrop--open {
-  display: flex;
-}
-
-.owpd-modal {
+/* --- FULLSCREEN DETAIL PANEL (ersetzt Modal) --- */
+.owpd-detail-panel {
+  max-width: 78rem;
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  width: 100%;
-  max-width: 72rem;
-  max-height: 90vh;
-  overflow-y: auto;
   padding: 2.4rem;
-  box-shadow: var(--shadow-lg);
-}
-
-.owpd-modal__header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-bottom: 1.4rem;
-  margin-bottom: 1.8rem;
-  border-bottom: 1px solid var(--border-color);
 }
 
 .owpd-form-grid {
