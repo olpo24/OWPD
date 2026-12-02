@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.0-beta] - 2026-12-02
+
+- Improved: Update dashboard.js
+- Improved: Re-add dashboard.js script to dashboard.html
+- Improved: Update dashboard.js
+- Improved: Update print statement from 'Hello' to 'Goodbye'
+- Improved: Update dashboard.js
+- Improved: Update dashboard.js
+- Improved: improve auth logic
+
 ## [0.5.5-beta] - 2026-12-02
 
 - Improved: Add backup.js script to dashboard.html

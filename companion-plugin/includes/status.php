@@ -1,7 +1,7 @@
 <?php
 /**
  * OWPD Companion - System & Updates Status Module
- * Version: 0.5.5-beta
+ * Version: 0.6.0-beta
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
