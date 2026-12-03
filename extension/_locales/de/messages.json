@@ -270,6 +270,136 @@
   "securityScanFailedToast": {
     "message": "Security-Scan fehlgeschlagen."
   },
+  "backupSectionTitle": {
+    "message": "Backups"
+  },
+  "backupDbBtn": {
+    "message": "Database (.sql.gz)"
+  },
+  "backupFilesBtn": {
+    "message": "Files (.zip)"
+  },
+  "backupDbRunningBtn": {
+    "message": "Database läuft…"
+  },
+  "backupFilesRunningBtn": {
+    "message": "Files läuft…"
+  },
+  "backupAuthHint": {
+    "message": "Hinterlege WP-Benutzername & Application Password, um Backups zu starten."
+  },
+  "backupModuleMissing": {
+    "message": "Backup-Modul (js/backup.js) wurde nicht geladen."
+  },
+  "backupCannotDeleteRunning": {
+    "message": "Für diese Site läuft gerade noch ein Backup."
+  },
+  "backupTopbarPillTitle": {
+    "message": "Klicken, um zur Site-Detailansicht zu wechseln"
+  },
+  "backupTopbarDone": {
+    "message": "✓ Backup ($TYPE$) fertig: $SITE$",
+    "placeholders": {
+      "type": {
+        "content": "$1"
+      },
+      "site": {
+        "content": "$2"
+      }
+    }
+  },
+  "backupTopbarError": {
+    "message": "✕ Backup ($TYPE$) fehlgeschlagen: $SITE$",
+    "placeholders": {
+      "type": {
+        "content": "$1"
+      },
+      "site": {
+        "content": "$2"
+      }
+    }
+  },
+  "backupStartDb": {
+    "message": "Erstelle Datenbank-Dump (.sql.gz) auf dem Server…"
+  },
+  "backupStartFiles": {
+    "message": "Scanne Dateisystem unter wp-content…"
+  },
+  "backupPhaseDumping": {
+    "message": "Datenbank wird auf dem Server exportiert & komprimiert…"
+  },
+  "backupPhaseScanning": {
+    "message": "Dateiliste unter wp-content wird erfasst…"
+  },
+  "backupPhaseArchiving": {
+    "message": "ZIP wird gepackt: $PROCESSED$ / $TOTAL$ Dateien…",
+    "placeholders": {
+      "processed": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "backupPhaseDownloadingPct": {
+    "message": "Download läuft: $LOADED$ / $TOTAL$ ($PCT$%)…",
+    "placeholders": {
+      "loaded": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "pct": {
+        "content": "$3"
+      }
+    }
+  },
+  "backupPhaseDownloadingBytes": {
+    "message": "Download läuft: $LOADED$ empfangen…",
+    "placeholders": {
+      "loaded": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupPhaseConnecting": {
+    "message": "Verbinde mit Server für Datei-Download…"
+  },
+  "backupPhaseDone": {
+    "message": "✓ Backup erfolgreich heruntergeladen und auf dem Server bereinigt."
+  },
+  "backupPhaseDoneSize": {
+    "message": "✓ Backup erfolgreich heruntergeladen ($SIZE$) und auf dem Server bereinigt.",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupPhaseError": {
+    "message": "Fehler: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupDbSuccessToast": {
+    "message": "Database-Backup (.sql.gz) abgeschlossen."
+  },
+  "backupFilesSuccessToast": {
+    "message": "Files-Backup (.zip) abgeschlossen."
+  },
+  "backupFailedToast": {
+    "message": "Backup fehlgeschlagen: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
   "notifVulnTitle": {
     "message": "OWPD Security-Warnung: $SITE$",
     "placeholders": {
