@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.3-beta
+ * Version: 0.6.4-beta
  */
 
 (() => {
@@ -42,6 +42,8 @@
     filter: 'all', // 'all' | 'updates' | 'vulnerable' | 'offline' | 'settings'
     searchQuery: '',
     activeDetailSiteId: null,
+    activeDetailTab: 'overview', // 'overview' | 'updates' | 'security' | 'backups' | 'files' | 'settings'
+    sidebarCollapsed: false,
   };
 
   // ---------------------------------------------------------------------------
@@ -94,6 +96,26 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Sidebar Collapse Control
+  // ---------------------------------------------------------------------------
+
+  function setSidebarCollapsed(collapsed) {
+    state.sidebarCollapsed = Boolean(collapsed);
+    const layout = document.getElementById('db-layout');
+    const toggleBtn = document.getElementById('db-sidebar-toggle');
+    if (layout) {
+      layout.classList.toggle('is-sidebar-collapsed', state.sidebarCollapsed);
+    }
+    if (toggleBtn) {
+      toggleBtn.textContent = state.sidebarCollapsed ? '»' : '«';
+      toggleBtn.setAttribute('aria-expanded', String(!state.sidebarCollapsed));
+      toggleBtn.title = state.sidebarCollapsed
+        ? t('expandSidebar', 'Sidebar aufklappen')
+        : t('collapseSidebar', 'Sidebar einklappen');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Globaler Backup-Status (Topbar-Pill & Detail-Sync)
   // ---------------------------------------------------------------------------
 
@@ -119,7 +141,7 @@
       if (!targetId) return;
       const targetSite = state.sites.find((s) => s.id === targetId);
       if (targetSite) {
-        openSiteDetail(targetSite);
+        openSiteDetail(targetSite, { tab: 'backups' });
       }
     });
 
@@ -248,7 +270,7 @@
       const targetId = decodeURIComponent(encodedId);
       const found = state.sites.find((s) => s.id === targetId);
       if (found) {
-        openSiteDetail(found, { scrollToSecurity: queryPart === 'sec=1' });
+        openSiteDetail(found, { tab: queryPart === 'sec=1' ? 'security' : 'overview' });
       }
     }
   }
@@ -296,6 +318,8 @@
       if (state.activeDetailSiteId) {
         const currentSite = state.sites.find((s) => s.id === state.activeDetailSiteId);
         if (currentSite) {
+          renderDetailHeaderAndOverview(currentSite);
+          renderDetailUpdatesSection(currentSite);
           renderDetailSecuritySection(currentSite);
           renderDetailBackupSection(currentSite);
           renderDetailFileManagerSection(currentSite);
@@ -317,7 +341,8 @@
         if (state.activeDetailSiteId) {
           const updatedSite = state.sites.find((s) => s.id === state.activeDetailSiteId);
           if (updatedSite) {
-            renderDetailLiveDetails(updatedSite);
+            renderDetailHeaderAndOverview(updatedSite);
+            renderDetailUpdatesSection(updatedSite);
             renderDetailSecuritySection(updatedSite);
           }
         }
@@ -585,6 +610,9 @@
     state.filter = filter;
     state.activeDetailSiteId = null;
 
+    // Hauptnavigation wieder aufklappen, wenn Detailseite verlassen wird
+    setSidebarCollapsed(false);
+
     if (window.location.hash.startsWith('#site=')) {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
@@ -621,6 +649,13 @@
       });
     });
 
+    const sidebarToggle = document.getElementById('db-sidebar-toggle');
+    if (sidebarToggle) {
+      sidebarToggle.addEventListener('click', () => {
+        setSidebarCollapsed(!state.sidebarCollapsed);
+      });
+    }
+
     const themeToggle = document.getElementById('db-theme-toggle');
     if (themeToggle) {
       themeToggle.addEventListener('click', async () => {
@@ -630,6 +665,40 @@
         syncThemeAndAccentUI();
       });
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Detail Sub-Navigation Tabs
+  // ---------------------------------------------------------------------------
+
+  function switchDetailTab(tabName) {
+    state.activeDetailTab = tabName;
+
+    document.querySelectorAll('#db-detail-subnav .owpd-detail-subnav__item').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.detailTab === tabName);
+    });
+
+    document.querySelectorAll('#db-detail-view .owpd-detail-tab-panel').forEach((panel) => {
+      panel.hidden = panel.dataset.detailPanel !== tabName;
+    });
+  }
+
+  function updateDetailSubnavAvailability(isNewSite) {
+    const subnav = document.getElementById('db-detail-subnav');
+    if (!subnav) return;
+
+    subnav.querySelectorAll('.owpd-detail-subnav__item').forEach((btn) => {
+      const tab = btn.dataset.detailTab;
+      if (isNewSite && tab !== 'settings') {
+        btn.disabled = true;
+        btn.style.opacity = '0.45';
+        btn.style.cursor = 'not-allowed';
+      } else {
+        btn.disabled = false;
+        btn.style.opacity = '';
+        btn.style.cursor = '';
+      }
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -662,7 +731,7 @@
           switchView('settings');
           return;
         }
-        openSiteDetail(null);
+        openSiteDetail(null, { tab: 'settings' });
       });
     }
 
@@ -682,6 +751,13 @@
     if (backBtn) {
       backBtn.addEventListener('click', closeSiteDetail);
     }
+
+    document.querySelectorAll('#db-detail-subnav .owpd-detail-subnav__item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        switchDetailTab(btn.dataset.detailTab || 'overview');
+      });
+    });
 
     document.addEventListener('keydown', (e) => {
       const detailView = document.getElementById('db-detail-view');
@@ -735,9 +811,9 @@
         }
 
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
-        closeSiteDetail();
         renderStats();
         renderGrid();
+        openSiteDetail(siteData, { tab: id ? state.activeDetailTab : 'overview' });
         showToast(t('save', 'Saved'), 'success');
         chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: finalId });
       });
@@ -781,7 +857,7 @@
         checkBtn.disabled = false;
         checkBtn.textContent = origText;
         if (res && res.site) {
-          openSiteDetail(res.site);
+          openSiteDetail(res.site, { tab: state.activeDetailTab });
         }
       });
     }
@@ -797,7 +873,7 @@
       if (secBadgeBtn) {
         const siteId = secBadgeBtn.dataset.openSecurity;
         const site = state.sites.find((s) => s.id === siteId);
-        if (site) openSiteDetail(site, { scrollToSecurity: true });
+        if (site) openSiteDetail(site, { tab: 'security' });
         return;
       }
 
@@ -805,7 +881,7 @@
       if (detailsBtn) {
         const siteId = detailsBtn.dataset.openDetails || detailsBtn.dataset.editSite || detailsBtn.dataset.id;
         const site = state.sites.find((s) => s.id === siteId);
-        if (site) openSiteDetail(site);
+        if (site) openSiteDetail(site, { tab: 'overview' });
         return;
       }
 
@@ -834,7 +910,130 @@
     });
   }
 
-  function renderDetailLiveDetails(site) {
+  function renderDetailHeaderAndOverview(site) {
+    const badgesEl = document.getElementById('modal-header-badges');
+    const overviewEl = document.getElementById('modal-overview-details');
+    const updatesSubnavBadge = document.getElementById('subnav-badge-updates');
+    const securitySubnavBadge = document.getElementById('subnav-badge-security');
+
+    if (!site || !site.id) {
+      if (badgesEl) badgesEl.innerHTML = '';
+      if (overviewEl) overviewEl.innerHTML = '';
+      return;
+    }
+
+    const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
+    const dateLocale = uiLang.startsWith('de') ? 'de-DE' : 'en-US';
+    const formattedDate = site.lastChecked ? new Date(site.lastChecked).toLocaleString(dateLocale) : '–';
+    const updatesTotal = getTotalUpdatesCount(site);
+    const vulnsTotal = getSiteVulnCount(site);
+
+    if (updatesSubnavBadge) {
+      updatesSubnavBadge.textContent = String(updatesTotal);
+      updatesSubnavBadge.className = `owpd-badge ${
+        updatesTotal > 0 ? 'owpd-badge--updates' : 'owpd-badge--neutral'
+      }`;
+    }
+
+    if (securitySubnavBadge) {
+      securitySubnavBadge.textContent = hasProOrUltimate() ? String(vulnsTotal) : 'PRO';
+      securitySubnavBadge.className = `owpd-badge ${
+        !hasProOrUltimate()
+          ? 'owpd-badge--neutral'
+          : vulnsTotal > 0
+          ? 'owpd-badge--danger'
+          : 'owpd-badge--online'
+      }`;
+    }
+
+    const statusBadge = renderStatusBadge(site);
+    const wpBadge = site.wpVersion
+      ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>`
+      : '';
+    const phpBadge = site.phpVersion
+      ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion)}</span>`
+      : '';
+    const bricksBadge = site.bricksActive
+      ? `<span class="owpd-badge owpd-badge--neutral">Bricks${site.bricksVersion ? ` ${escapeHtml(site.bricksVersion)}` : ''}</span>`
+      : '';
+    const lastCheckBadge = `<span class="owpd-badge owpd-badge--neutral">${escapeHtml(
+      t('lastCheck', 'Letzter Check: $1', [formattedDate])
+    )}</span>`;
+
+    if (badgesEl) {
+      badgesEl.innerHTML = `${statusBadge}${wpBadge}${phpBadge}${bricksBadge}${lastCheckBadge}`;
+    }
+
+    if (overviewEl) {
+      const cleanUrl = site.url.replace(/\/+$/, '');
+      const companionBadge = site.companionActive
+        ? `<span class="owpd-badge owpd-badge--online">OWPD Companion aktiv</span>`
+        : `<span class="owpd-badge owpd-badge--neutral">Nur HTTP-Check</span>`;
+
+      overviewEl.innerHTML = `
+        <div class="owpd-detail-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.6rem;">
+            <div>
+              <strong style="font-size: 1.45rem;">${escapeHtml(t('detailOverviewTitle', 'Installations-Übersicht'))}</strong>
+              <div style="font-size: 1.2rem; color: var(--text-muted); margin-top: 0.2rem;">
+                <a href="${escapeHtml(cleanUrl)}/" target="_blank" rel="noopener" style="color: inherit; font-family: var(--font-mono);">${escapeHtml(cleanUrl)}</a>
+                ${site.category ? ` · <span style="color: var(--primary); font-family: var(--font-mono); text-transform: uppercase;">${escapeHtml(site.category)}</span>` : ''}
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.8rem;">
+              ${companionBadge}
+              <button type="button" id="overview-btn-refresh" class="owpd-btn owpd-btn--sm">↻ ${escapeHtml(t('testStatusNow', 'Jetzt prüfen'))}</button>
+            </div>
+          </div>
+
+          <div class="owpd-sec-kpis" style="margin-bottom: 1.8rem;">
+            <div class="owpd-sec-kpi" style="cursor: pointer;" data-jump-tab="updates">
+              <div class="owpd-sec-kpi__label">${escapeHtml(t('detailTabUpdates', 'Updates'))}</div>
+              <div class="owpd-sec-kpi__val" style="color: ${updatesTotal > 0 ? 'var(--warning)' : 'var(--success)'};">${updatesTotal}</div>
+            </div>
+            <div class="owpd-sec-kpi" style="cursor: pointer;" data-jump-tab="security">
+              <div class="owpd-sec-kpi__label">${escapeHtml(t('detailTabSecurity', 'Sicherheit'))}</div>
+              <div class="owpd-sec-kpi__val" style="color: ${!hasProOrUltimate() ? 'var(--text-muted)' : vulnsTotal > 0 ? 'var(--danger)' : 'var(--success)'};">${hasProOrUltimate() ? `${vulnsTotal} Vulns` : 'PRO'}</div>
+            </div>
+            <div class="owpd-sec-kpi">
+              <div class="owpd-sec-kpi__label">WordPress / PHP</div>
+              <div class="owpd-sec-kpi__val">${escapeHtml(site.wpVersion || '–')} / ${escapeHtml(site.phpVersion || '–')}</div>
+            </div>
+            <div class="owpd-sec-kpi">
+              <div class="owpd-sec-kpi__label">HTTP Status</div>
+              <div class="owpd-sec-kpi__val">${escapeHtml(site.httpCode ? String(site.httpCode) : '–')}</div>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; flex: 1; padding: 1.4rem; background: var(--bg-surface-alt); border: 1px solid var(--border-color); border-radius: var(--radius-md);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem;">
+              <strong style="font: 500 1.05rem var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted);">${escapeHtml(t('labelNotes', 'Notizen'))}</strong>
+              <button type="button" class="owpd-btn owpd-btn--sm" data-jump-tab="settings">${escapeHtml(t('edit', 'Bearbeiten'))}</button>
+            </div>
+            <div style="font-size: 1.3rem; white-space: pre-wrap; color: ${site.notes ? 'var(--text-main)' : 'var(--text-muted)'};">
+              ${site.notes ? escapeHtml(site.notes) : escapeHtml(t('noNotesHint', 'Keine Notizen hinterlegt.'))}
+            </div>
+          </div>
+        </div>
+      `;
+
+      overviewEl.querySelectorAll('[data-jump-tab]').forEach((el) => {
+        el.addEventListener('click', () => switchDetailTab(el.dataset.jumpTab));
+      });
+
+      document.getElementById('overview-btn-refresh')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        const res = await chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: site.id });
+        btn.disabled = false;
+        if (res && res.site) {
+          openSiteDetail(res.site, { tab: state.activeDetailTab });
+        }
+      });
+    }
+  }
+
+  function renderDetailUpdatesSection(site) {
     const detailsEl = document.getElementById('modal-live-details');
     if (!detailsEl) return;
 
@@ -843,77 +1042,71 @@
       return;
     }
 
-    const statusBadge = renderStatusBadge(site);
+    const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
+    const dateLocale = uiLang.startsWith('de') ? 'de-DE' : 'en-US';
+    const formattedDate = site.lastChecked ? new Date(site.lastChecked).toLocaleString(dateLocale) : '–';
 
-    const wpBadge = site.wpVersion
-      ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>`
-      : '';
-    const phpBadge = site.phpVersion
-      ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion)}</span>`
-      : '';
-    const bricksBadge = site.bricksActive
-      ? `<span class="owpd-badge owpd-badge--neutral">Bricks</span>`
-      : '';
-
-    let updatesBoxHtml = '';
-    if (site.companionActive) {
-      const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
-      const dateLocale = uiLang.startsWith('de') ? 'de-DE' : 'en-US';
-      const formattedDate = site.lastChecked ? new Date(site.lastChecked).toLocaleString(dateLocale) : '–';
-
-      const coreItem = site.coreUpdate
-        ? `<li><span><strong>WordPress Core</strong></span><span>${escapeHtml(site.wpVersion)} → <strong>${escapeHtml(site.newWpVersion)}</strong></span></li>`
-        : '';
-
-      const pluginItems = (site.pluginsUpdates || [])
-        .map((p) => `<li><span>Plugin: <strong>${escapeHtml(p.name)}</strong></span><span>${escapeHtml(p.version)} → <strong>${escapeHtml(p.new_version)}</strong></span></li>`)
-        .join('');
-
-      const themeItems = (site.themesUpdates || [])
-        .map((tItem) => `<li><span>Theme: <strong>${escapeHtml(tItem.name)}</strong></span><span>${escapeHtml(tItem.version)} → <strong>${escapeHtml(tItem.new_version)}</strong></span></li>`)
-        .join('');
-
-      const translationItems = (site.translationsUpdates || [])
-        .map((tr) => {
-          const targetName = tr.slug ? `${tr.slug} (${tr.type || 'plugin'})` : 'WordPress Core';
-          return `<li><span>Translation: <strong>${escapeHtml(targetName)}</strong> [${escapeHtml(tr.language)}]</span><span>→ <strong>${escapeHtml(tr.version || 'neu')}</strong></span></li>`;
-        })
-        .join('');
-
-      const allItems = coreItem + pluginItems + themeItems + translationItems;
-
-      updatesBoxHtml = `
-        <div style="margin-top: 1.2rem; padding: 1.4rem; background: var(--bg-surface-alt); border: 1px solid var(--border-color); border-radius: var(--radius-md);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem;">
-            <strong>${escapeHtml(t('pendingUpdatesTitle', 'Pending Updates'))}</strong>
-            <span style="font-size: 1.2rem; color: var(--text-muted);">
-              ${escapeHtml(t('lastCheck', 'Last check: $1', [formattedDate]))}
-            </span>
+    if (!site.companionActive) {
+      detailsEl.innerHTML = `
+        <div class="owpd-detail-card">
+          <strong style="font-size: 1.45rem; margin-bottom: 0.8rem;">${escapeHtml(t('pendingUpdatesTitle', 'Ausstehende Updates'))}</strong>
+          <div style="font-size: 1.3rem; color: var(--text-muted);">
+            ${escapeHtml(t('companionHint', 'Connect OWPD Companion with an Application Password to view live updates, security audits, and create backups.'))}
           </div>
-          ${
-            allItems
-              ? `<ul class="owpd-update-list">${allItems}</ul>`
-              : `<div style="color: var(--success); font-size: 1.3rem;">${escapeHtml(t('allUpToDateMsg', 'Everything is up to date.'))}</div>`
-          }
         </div>
       `;
-    } else {
-      updatesBoxHtml = `
-        <div style="margin-top: 1.2rem; padding: 1.2rem; background: var(--bg-surface-alt); border: 1px solid var(--border-color); border-radius: var(--radius-md); font-size: 1.3rem; color: var(--text-muted);">
-          ${escapeHtml(t('companionHint', 'Connect OWPD Companion with an Application Password to view live updates, security audits, and create backups.'))}
-        </div>
-      `;
+      return;
     }
 
+    const coreItem = site.coreUpdate
+      ? `<li><span><strong>WordPress Core</strong></span><span>${escapeHtml(site.wpVersion)} → <strong>${escapeHtml(site.newWpVersion)}</strong></span></li>`
+      : '';
+
+    const pluginItems = (site.pluginsUpdates || [])
+      .map((p) => `<li><span>Plugin: <strong>${escapeHtml(p.name)}</strong></span><span>${escapeHtml(p.version)} → <strong>${escapeHtml(p.new_version)}</strong></span></li>`)
+      .join('');
+
+    const themeItems = (site.themesUpdates || [])
+      .map((tItem) => `<li><span>Theme: <strong>${escapeHtml(tItem.name)}</strong></span><span>${escapeHtml(tItem.version)} → <strong>${escapeHtml(tItem.new_version)}</strong></span></li>`)
+      .join('');
+
+    const translationItems = (site.translationsUpdates || [])
+      .map((tr) => {
+        const targetName = tr.slug ? `${tr.slug} (${tr.type || 'plugin'})` : 'WordPress Core';
+        return `<li><span>Translation: <strong>${escapeHtml(targetName)}</strong> [${escapeHtml(tr.language)}]</span><span>→ <strong>${escapeHtml(tr.version || 'neu')}</strong></span></li>`;
+      })
+      .join('');
+
+    const allItems = coreItem + pluginItems + themeItems + translationItems;
+
     detailsEl.innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:0.6rem;align-items:center;">
-        ${statusBadge}
-        ${wpBadge}
-        ${phpBadge}
-        ${bricksBadge}
+      <div class="owpd-detail-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.4rem;">
+          <div>
+            <strong style="font-size: 1.45rem;">${escapeHtml(t('pendingUpdatesTitle', 'Ausstehende Updates'))}</strong>
+            <div style="font-size: 1.2rem; color: var(--text-muted); margin-top: 0.2rem;">
+              ${escapeHtml(t('lastCheck', 'Letzter Check: $1', [formattedDate]))}
+            </div>
+          </div>
+          <button type="button" id="updates-btn-refresh" class="owpd-btn owpd-btn--sm">↻ ${escapeHtml(t('testStatusNow', 'Jetzt prüfen'))}</button>
+        </div>
+        ${
+          allItems
+            ? `<ul class="owpd-update-list">${allItems}</ul>`
+            : `<div style="color: var(--success); font-size: 1.3rem;">✓ ${escapeHtml(t('allUpToDateMsg', 'Alles ist auf dem neuesten Stand.'))}</div>`
+        }
       </div>
-      ${updatesBoxHtml}
     `;
+
+    document.getElementById('updates-btn-refresh')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      const res = await chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: site.id });
+      btn.disabled = false;
+      if (res && res.site) {
+        openSiteDetail(res.site, { tab: 'updates' });
+      }
+    });
   }
 
   function openSiteDetail(site = null, options = {}) {
@@ -923,6 +1116,9 @@
     if (!detailView) return;
 
     state.activeDetailSiteId = site ? site.id : null;
+
+    // Haupt-Sidebar auf Logo-Breite einfahren (mit Toggle-Button wieder aufklappbar)
+    setSidebarCollapsed(true);
 
     document.getElementById('modal-title').textContent = site
       ? site.name
@@ -963,21 +1159,23 @@
     if (deleteBtn) deleteBtn.hidden = !site;
     if (checkBtn) checkBtn.hidden = !site;
 
-    renderDetailLiveDetails(site);
+    updateDetailSubnavAvailability(!site);
+    renderDetailHeaderAndOverview(site);
+    renderDetailUpdatesSection(site);
     renderDetailSecuritySection(site);
     renderDetailBackupSection(site);
     renderDetailFileManagerSection(site);
 
+    const targetTab = !site
+      ? 'settings'
+      : options.scrollToSecurity
+      ? 'security'
+      : options.tab || 'overview';
+    switchDetailTab(targetTab);
+
     if (sitesView) sitesView.hidden = true;
     if (settingsView) settingsView.hidden = true;
     detailView.hidden = false;
-
-    if (options.scrollToSecurity) {
-      const secEl = document.getElementById('modal-security-section');
-      if (secEl) {
-        secEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -985,45 +1183,32 @@
   // ---------------------------------------------------------------------------
 
   function renderDetailSecuritySection(site) {
-    const detailsEl = document.getElementById('modal-live-details');
-    const siteForm = document.getElementById('site-form');
-    const anchorEl = detailsEl || siteForm;
-    if (!anchorEl) return;
-
-    let secWrapper = document.getElementById('modal-security-section');
-    if (!secWrapper) {
-      secWrapper = document.createElement('div');
-      secWrapper.id = 'modal-security-section';
-      if (detailsEl) {
-        detailsEl.insertAdjacentElement('afterend', secWrapper);
-      } else {
-        siteForm.insertAdjacentElement('beforebegin', secWrapper);
-      }
-    }
+    const secWrapper = document.getElementById('modal-security-section');
+    if (!secWrapper) return;
 
     if (!site || !site.id) {
       secWrapper.innerHTML = '';
-      secWrapper.hidden = true;
       return;
     }
 
-    secWrapper.hidden = false;
     const isPro = hasProOrUltimate();
     const accentColor = getActiveAccentHex();
 
     if (!isPro) {
       secWrapper.innerHTML = `
-        <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface-alt);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.7rem; gap: 0.8rem;">
-            <strong style="font-size: 1.35rem;">${escapeHtml(t('securityAuditTitle', 'Security & Vulnerabilities'))}</strong>
+        <div class="owpd-detail-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem; gap: 0.8rem;">
+            <strong style="font-size: 1.45rem;">${escapeHtml(t('securityAuditTitle', 'Security & Vulnerabilities'))}</strong>
             <span class="owpd-badge" style="background: color-mix(in srgb, var(--accent, ${accentColor}) 16%, transparent); color: var(--accent, ${accentColor}); border: 1px solid color-mix(in srgb, var(--accent, ${accentColor}) 45%, transparent); font-weight: 600;">Pro Feature</span>
           </div>
-          <p style="margin: 0 0 1rem; font-size: 1.25rem; color: var(--text-muted);">
+          <p style="margin: 0 0 1.4rem; font-size: 1.3rem; color: var(--text-muted);">
             ${escapeHtml(t('securityProTeaserDesc', 'Automatically scan WordPress Core, all installed plugins, and themes against the WPVulnerability database (CVE & CVSS scores).'))}
           </p>
-          <button type="button" id="modal-btn-unlock-security" class="owpd-btn owpd-btn--sm owpd-btn--primary">
-            ${escapeHtml(t('securityUnlockBtn', 'Unlock Security Audit'))}
-          </button>
+          <div>
+            <button type="button" id="modal-btn-unlock-security" class="owpd-btn owpd-btn--sm owpd-btn--primary">
+              ${escapeHtml(t('securityUnlockBtn', 'Unlock Security Audit'))}
+            </button>
+          </div>
         </div>
       `;
 
@@ -1108,10 +1293,10 @@
       .join('');
 
     secWrapper.innerHTML = `
-      <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface-alt);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.8rem; margin-bottom: 1rem;">
+      <div class="owpd-detail-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.8rem; margin-bottom: 1.4rem;">
           <div style="display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;">
-            <strong style="font-size: 1.35rem;">${escapeHtml(t('securityAuditTitle', 'Security & Vulnerabilities'))}</strong>
+            <strong style="font-size: 1.45rem;">${escapeHtml(t('securityAuditTitle', 'Security & Vulnerabilities'))}</strong>
             ${statusPillHtml}
           </div>
           <div style="display: flex; align-items: center; gap: 0.8rem;">
@@ -1150,16 +1335,16 @@
 
         ${
           !site.companionActive
-            ? `<div style="font-size: 1.2rem; color: var(--text-muted);">
+            ? `<div style="font-size: 1.25rem; color: var(--text-muted);">
                  ${escapeHtml(t('securityCompanionMissingHint', 'Connect OWPD Companion with an Application Password to run vulnerability scans.'))}
                </div>`
             : items.length > 0
             ? `<div class="owpd-vuln-list">${vulnItemsHtml}</div>`
             : sec
-            ? `<div style="color: var(--success); font-size: 1.25rem;">
+            ? `<div style="color: var(--success); font-size: 1.3rem;">
                  ✓ ${escapeHtml(t('securityAllCleanMsg', 'No known vulnerabilities found in Core, Plugins, or Themes (Source: WPVulnerability).'))}
                </div>`
-            : `<div style="font-size: 1.2rem; color: var(--text-muted);">
+            : `<div style="font-size: 1.25rem; color: var(--text-muted);">
                  ${escapeHtml(t('securityReadyHint', 'Click "Scan now" to check installed components against WPVulnerability.'))}
                </div>`
         }
@@ -1183,6 +1368,7 @@
         scanBtn.textContent = origText;
 
         if (res && res.ok && res.site) {
+          renderDetailHeaderAndOverview(res.site);
           renderDetailSecuritySection(res.site);
           showToast(t('securityScanCompleteToast', 'Security audit completed.'), 'success');
         } else {
@@ -1197,32 +1383,14 @@
   // ---------------------------------------------------------------------------
 
   function renderDetailBackupSection(site) {
-    const secEl = document.getElementById('modal-security-section');
-    const detailsEl = document.getElementById('modal-live-details');
-    const siteForm = document.getElementById('site-form');
-    const anchorEl = secEl || detailsEl || siteForm;
-    if (!anchorEl) return;
-
-    let backupWrapper = document.getElementById('modal-backup-section');
-    if (!backupWrapper) {
-      backupWrapper = document.createElement('div');
-      backupWrapper.id = 'modal-backup-section';
-      if (secEl) {
-        secEl.insertAdjacentElement('afterend', backupWrapper);
-      } else if (detailsEl) {
-        detailsEl.insertAdjacentElement('afterend', backupWrapper);
-      } else {
-        siteForm.insertAdjacentElement('beforebegin', backupWrapper);
-      }
-    }
+    const backupWrapper = document.getElementById('modal-backup-section');
+    if (!backupWrapper) return;
 
     if (!site || !site.id) {
       backupWrapper.innerHTML = '';
-      backupWrapper.hidden = true;
       return;
     }
 
-    backupWrapper.hidden = false;
     const isPro = hasProOrUltimate();
     const hasAuth = Boolean(site.username && site.appPassword);
     const accentColor = getActiveAccentHex();
@@ -1232,11 +1400,15 @@
       : `<span class="owpd-badge owpd-badge--pro-accent" style="background: color-mix(in srgb, var(--accent, ${accentColor}) 16%, transparent); color: var(--accent, ${accentColor}); border: 1px solid color-mix(in srgb, var(--accent, ${accentColor}) 45%, transparent); font-weight: 600;">Pro Feature</span>`;
 
     backupWrapper.innerHTML = `
-      <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface-alt);">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
-          <strong style="font-size: 1.35rem;">${escapeHtml(t('backupSectionTitle', 'Backups'))}</strong>
+      <div class="owpd-detail-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.2rem;">
+          <strong style="font-size: 1.45rem;">${escapeHtml(t('backupSectionTitle', 'Backups'))}</strong>
           ${proBadgeHtml}
         </div>
+
+        <p style="margin: 0 0 1.4rem; font-size: 1.25rem; color: var(--text-muted);">
+          ${escapeHtml(t('backupSectionDesc', 'Create an on-demand compressed database dump (.sql.gz) or full wp-content archive (.zip). Temporary files are automatically removed from the server after download.'))}
+        </p>
 
         <div style="display: flex; gap: 0.8rem; flex-wrap: wrap;">
           <button
@@ -1260,20 +1432,20 @@
 
         ${
           !hasAuth
-            ? `<div style="margin-top: 0.7rem; font-size: 1.2rem; color: var(--text-muted);">
+            ? `<div style="margin-top: 1rem; font-size: 1.2rem; color: var(--text-muted);">
                  ${escapeHtml(t('backupAuthHint', 'Enter WP Username & Application Password to start backups.'))}
                </div>`
             : ''
         }
 
-        <div id="modal-backup-progress-wrap" style="margin-top: 1rem;" hidden>
+        <div id="modal-backup-progress-wrap" style="margin-top: 1.6rem;" hidden>
           <div style="height: 0.6rem; width: 100%; background: var(--border-color); border-radius: 999px; overflow: hidden;">
             <div
               id="modal-backup-progress-bar"
               style="height: 100%; width: 0%; background: var(--accent, ${accentColor}); transition: width 0.25s ease;"
             ></div>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; margin-top: 0.55rem; font-size: 1.2rem; font-family: var(--font-mono);">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; margin-top: 0.65rem; font-size: 1.2rem; font-family: var(--font-mono);">
             <span id="modal-backup-status"></span>
             <span id="modal-backup-pct" style="font-weight: 600;">0%</span>
           </div>
