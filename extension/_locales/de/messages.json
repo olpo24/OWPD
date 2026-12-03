@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.2-beta | Author: Ole Poetter (https://olpo.de)"
+    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.4-beta | Author: Ole Poetter (https://olpo.de)"
   },
   "extName": {
     "message": "Olpo's WordPressDock"
@@ -399,6 +399,95 @@
         "content": "$1"
       }
     }
+  },
+  "fmTitle": {
+    "message": "Dateimanager & Code-Editor"
+  },
+  "fmProTeaserDesc": {
+    "message": "Durchsuche WordPress-Dateien und bearbeite PHP, JS, CSS oder JSON direkt mit automatischer PHP-Syntaxprüfung und Auto-Rollback."
+  },
+  "fmUnlockBtn": {
+    "message": "Dateimanager freischalten"
+  },
+  "fmOpenBtn": {
+    "message": "Dateimanager öffnen"
+  },
+  "fmCloseBtn": {
+    "message": "Dateimanager schließen"
+  },
+  "fmAuthHint": {
+    "message": "Hinterlege WP-Benutzername & Application Password, um Dateien zu durchsuchen und zu bearbeiten."
+  },
+  "fmNoFileSelected": {
+    "message": "Wähle links eine Datei aus…"
+  },
+  "fmCriticalBadge": {
+    "message": "Kritische Datei"
+  },
+  "fmRollbackBtn": {
+    "message": "Rollback"
+  },
+  "fmSaveBtn": {
+    "message": "Datei speichern"
+  },
+  "fmSavingBtn": {
+    "message": "Speichere…"
+  },
+  "fmEditorPlaceholder": {
+    "message": "Wähle eine bearbeitbare Datei (.php, .js, .css, .json, .html, .log, .htaccess) aus…"
+  },
+  "fmReadyStatus": {
+    "message": "PHP-Syntaxprüfung & Auto-Rollback aktiv."
+  },
+  "fmLoadingDir": {
+    "message": "Lade Verzeichnis…"
+  },
+  "fmEmptyDir": {
+    "message": "Verzeichnis ist leer."
+  },
+  "fmLoadingFile": {
+    "message": "Lade Datei…"
+  },
+  "fmCriticalLoadedHint": {
+    "message": "Kritische Datei: Vor dem Speichern ist eine Bestätigung erforderlich."
+  },
+  "fmCriticalConfirmDialog": {
+    "message": "SICHERHEITSHINWEIS: „$FILE$“ ist eine kritische WordPress-Systemdatei. Fehlerhafte Änderungen können die gesamte Website lahmlegen. Möchtest du das Bearbeiten dieser Datei wirklich freigeben und speichern?",
+    "placeholders": {
+      "file": {
+        "content": "$1"
+      }
+    }
+  },
+  "fmDiscardChangesConfirm": {
+    "message": "Du hast ungespeicherte Änderungen. Änderungen verwerfen und Datei wechseln?"
+  },
+  "fmSavingStatus": {
+    "message": "Prüfe Syntax & speichere Datei…"
+  },
+  "fmVerifyingPhpStatus": {
+    "message": "Prüfe WordPress-Erreichbarkeit nach PHP-Änderung…"
+  },
+  "fmSavedWithLint": {
+    "message": "✓ Gespeichert (PHP-Syntax geprüft & Backup erstellt)."
+  },
+  "fmSavedSuccess": {
+    "message": "✓ Datei gespeichert & Sicherheitskopie erstellt."
+  },
+  "fmFatalDetectedRollback": {
+    "message": "PHP-Fehler erkannt! Starte automatisches Rollback…"
+  },
+  "fmAutoRollbackDone": {
+    "message": "Auto-Rollback hat die vorherige funktionierende Version wiederhergestellt."
+  },
+  "fmAutoRollbackServerHandled": {
+    "message": "Server-Shutdown-Handler hat das Rollback ausgelöst."
+  },
+  "fmRollbackConfirm": {
+    "message": "Vorherige Version dieser Datei wiederherstellen?"
+  },
+  "fmRollbackSuccess": {
+    "message": "✓ Vorherige Version wiederhergestellt."
   },
   "notifVulnTitle": {
     "message": "OWPD Security-Warnung: $SITE$",
