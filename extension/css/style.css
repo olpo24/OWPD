@@ -932,54 +932,48 @@ body {
   color: #ffffff;
 }
 /* ==========================================================================
-   1-Click Login Hover: Universell für html/body [data-accent] & CSS-Variablen
+   1-Click Login Hover: Sidepanel (.sp-card) & Dashboard (#db-grid / .db-card)
    ========================================================================== */
 
+#db-grid .owpd-btn.owpd-btn--login:hover:not(:disabled),
+#db-grid .owpd-btn.owpd-btn--login:focus-visible:not(:disabled),
+.db-card .owpd-btn.owpd-btn--login:hover:not(:disabled),
+.db-card .owpd-btn.owpd-btn--login:focus-visible:not(:disabled),
+.sp-card .owpd-btn.owpd-btn--login:hover:not(:disabled),
+.sp-card .owpd-btn.owpd-btn--login:focus-visible:not(:disabled),
 .owpd-btn.owpd-btn--login:hover:not(:disabled),
 .owpd-btn.owpd-btn--login:focus-visible:not(:disabled) {
-  background-color: var(--owpd-accent, var(--primary, var(--accent, #e8501f)));
-  border-color: var(--owpd-accent, var(--primary, var(--accent, #e8501f)));
-  color: #ffffff;
+  background-color: var(--accent, var(--primary, var(--owpd-accent, #e8501f))) !important;
+  border-color: var(--accent, var(--primary, var(--owpd-accent, #e8501f))) !important;
+  color: #ffffff !important;
 }
 
-[data-accent="carbon-orange"] .owpd-btn.owpd-btn--login:hover:not(:disabled),
-[data-accent="carbon-orange"] .owpd-btn.owpd-btn--login:focus-visible:not(:disabled) {
-  background-color: #e8501f;
-  border-color: #e8501f;
-  color: #ffffff;
+[data-accent="carbon-orange"] .owpd-btn.owpd-btn--login:hover:not(:disabled) {
+  background-color: #e8501f !important;
+  border-color: #e8501f !important;
 }
 
-[data-accent="electric-cobalt"] .owpd-btn.owpd-btn--login:hover:not(:disabled),
-[data-accent="electric-cobalt"] .owpd-btn.owpd-btn--login:focus-visible:not(:disabled) {
-  background-color: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+[data-accent="electric-cobalt"] .owpd-btn.owpd-btn--login:hover:not(:disabled) {
+  background-color: #2563eb !important;
+  border-color: #2563eb !important;
 }
 
-[data-accent="emerald-mint"] .owpd-btn.owpd-btn--login:hover:not(:disabled),
-[data-accent="emerald-mint"] .owpd-btn.owpd-btn--login:focus-visible:not(:disabled) {
-  background-color: #059669;
-  border-color: #059669;
-  color: #ffffff;
+[data-accent="emerald-mint"] .owpd-btn.owpd-btn--login:hover:not(:disabled) {
+  background-color: #059669 !important;
+  border-color: #059669 !important;
 }
 
-[data-accent="amber-volt"] .owpd-btn.owpd-btn--login:hover:not(:disabled),
-[data-accent="amber-volt"] .owpd-btn.owpd-btn--login:focus-visible:not(:disabled) {
-  background-color: #d97706;
-  border-color: #d97706;
-  color: #ffffff;
+[data-accent="amber-volt"] .owpd-btn.owpd-btn--login:hover:not(:disabled) {
+  background-color: #d97706 !important;
+  border-color: #d97706 !important;
 }
 
-[data-accent="cyber-violet"] .owpd-btn.owpd-btn--login:hover:not(:disabled),
-[data-accent="cyber-violet"] .owpd-btn.owpd-btn--login:focus-visible:not(:disabled) {
-  background-color: #7c3aed;
-  border-color: #7c3aed;
-  color: #ffffff;
+[data-accent="cyber-violet"] .owpd-btn.owpd-btn--login:hover:not(:disabled) {
+  background-color: #7c3aed !important;
+  border-color: #7c3aed !important;
 }
 
-[data-accent="crimson-rose"] .owpd-btn.owpd-btn--login:hover:not(:disabled),
-[data-accent="crimson-rose"] .owpd-btn.owpd-btn--login:focus-visible:not(:disabled) {
-  background-color: #e11d48;
-  border-color: #e11d48;
-  color: #ffffff;
+[data-accent="crimson-rose"] .owpd-btn.owpd-btn--login:hover:not(:disabled) {
+  background-color: #e11d48 !important;
+  border-color: #e11d48 !important;
 }
