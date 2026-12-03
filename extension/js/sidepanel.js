@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.1-beta
+ * Version: 0.6.2-beta
  */
 
 (() => {
@@ -56,6 +56,15 @@
       .replace(/'/g, '&#039;');
   }
 
+  function hasProOrUltimate() {
+    if (!window.OWPDLicense) return false;
+    if (typeof window.OWPDLicense.hasPro === 'function') {
+      return window.OWPDLicense.hasPro();
+    }
+    const lic = getLicenseState();
+    return Boolean(lic.valid && (lic.plan === 'pro' || lic.plan === 'ultimate'));
+  }
+
   function canAddSite(count) {
     return window.OWPDLicense ? window.OWPDLicense.canAddSite(count) : count < 3;
   }
@@ -91,6 +100,32 @@
       return `<span class="owpd-badge owpd-badge--offline"><span class="owpd-dot"></span>${escapeHtml(t('statusOffline', 'Offline'))}</span>`;
     }
     return `<span class="owpd-badge owpd-badge--neutral"><span class="owpd-dot"></span>${escapeHtml(t('statusUnchecked', 'Unchecked'))}</span>`;
+  }
+
+  function renderSecurityMetaBadge(site) {
+    if (!site.companionActive) return '';
+
+    if (!hasProOrUltimate()) {
+      return `<span class="owpd-badge owpd-badge--pro-locked" data-action="open-details" data-id="${escapeHtml(site.id)}">🛡️ Security · PRO</span>`;
+    }
+
+    if (!site.security || !site.security.counts) return '';
+
+    const { total = 0, critical = 0, high = 0 } = site.security.counts;
+    if (total === 0) {
+      return `<span class="owpd-badge owpd-badge--online" style="cursor:pointer;" data-action="open-security" data-id="${escapeHtml(site.id)}">🛡️ 0 Vulns</span>`;
+    }
+
+    const isSevere = critical > 0 || high > 0;
+    const badgeClass = isSevere ? 'owpd-badge--danger' : 'owpd-badge--updates';
+    const label =
+      critical > 0
+        ? `${total} Vuln${total === 1 ? '' : 's'} · ${critical} Crit`
+        : high > 0
+        ? `${total} Vuln${total === 1 ? '' : 's'} · ${high} High`
+        : `${total} Vuln${total === 1 ? '' : 's'}`;
+
+    return `<span class="owpd-badge ${badgeClass}" style="cursor:pointer;" data-action="open-security" data-id="${escapeHtml(site.id)}">⚠️ ${escapeHtml(label)}</span>`;
   }
 
   // ---------------------------------------------------------------------------
@@ -361,6 +396,8 @@
             ? `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Up to date'))}</span>`
             : '';
 
+        const securityBadge = renderSecurityMetaBadge(site);
+
         return `
           <article class="sp-card owpd-master-card" data-id="${escapeHtml(site.id)}">
             <div class="owpd-master-card__top">
@@ -377,6 +414,7 @@
               ${wpBadge}
               ${phpBadge}
               ${updateBadge}
+              ${securityBadge}
             </div>
 
             <div class="owpd-master-card__actions">
@@ -418,6 +456,12 @@
     list.querySelectorAll('[data-action="open-details"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD', siteId: btn.dataset.id });
+      });
+    });
+
+    list.querySelectorAll('[data-action="open-security"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD', siteId: `${btn.dataset.id}&sec=1` });
       });
     });
   }
