@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.3-beta | Author: Ole Poetter (https://olpo.de)"
+    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.4-beta | Author: Ole Poetter (https://olpo.de)"
   },
   "extName": {
     "message": "Olpo's WordPressDock"
@@ -712,5 +712,95 @@
         "content": "$3"
       }
     }
+  },
+"fmTitle": {
+    "message": "File Manager & Code Editor"
+  },
+  "fmProTeaserDesc": {
+    "message": "Browse WordPress files and edit PHP, JS, CSS, or JSON directly with automatic PHP syntax checks and auto-rollback protection."
+  },
+  "fmUnlockBtn": {
+    "message": "Unlock File Manager"
+  },
+  "fmOpenBtn": {
+    "message": "Open File Manager"
+  },
+  "fmCloseBtn": {
+    "message": "Close File Manager"
+  },
+  "fmAuthHint": {
+    "message": "Enter WP Username & Application Password to browse and edit files."
+  },
+  "fmNoFileSelected": {
+    "message": "Select a file from the left tree…"
+  },
+  "fmCriticalBadge": {
+    "message": "Critical File"
+  },
+  "fmRollbackBtn": {
+    "message": "Rollback"
+  },
+  "fmSaveBtn": {
+    "message": "Save File"
+  },
+  "fmSavingBtn": {
+    "message": "Saving…"
+  },
+  "fmEditorPlaceholder": {
+    "message": "Select an editable file (.php, .js, .css, .json, .html, .log, .htaccess) to view or edit…"
+  },
+  "fmReadyStatus": {
+    "message": "PHP syntax check & auto-rollback active."
+  },
+  "fmDiscardChangesConfirm": {
+    "message": "You have unsaved changes. Discard changes and switch file?"
+  },
+  "fmLoadingDir": {
+    "message": "Loading directory…"
+  },
+  "fmEmptyDir": {
+    "message": "Directory is empty."
+  },
+  "fmLoadingFile": {
+    "message": "Loading file…"
+  },
+  "fmCriticalLoadedHint": {
+    "message": "Critical file: confirmation required before saving."
+  },
+  "fmFatalDetectedRollback": {
+    "message": "PHP error detected! Triggering automatic rollback…"
+  },
+  "fmAutoRollbackDone": {
+    "message": "Auto-rollback restored previous working version."
+  },
+  "fmAutoRollbackServerHandled": {
+    "message": "Server shutdown handler triggered rollback."
+  },
+  "fmCriticalConfirmDialog": {
+    "message": "SECURITY WARNING: \"$FILE$\" is a critical WordPress system file. Incorrect changes can break your entire site. Do you really want to unlock and save changes to this file?",
+    "placeholders": {
+      "file": {
+        "content": "$1",
+        "example": "wp-config.php"
+      }
+    }
+  },
+  "fmSavingStatus": {
+    "message": "Checking syntax & saving file…"
+  },
+  "fmVerifyingPhpStatus": {
+    "message": "Verifying WordPress health after PHP save…"
+  },
+  "fmSavedWithLint": {
+    "message": "✓ Saved (PHP syntax verified & backup created)."
+  },
+  "fmSavedSuccess": {
+    "message": "✓ File saved & safety backup created."
+  },
+  "fmRollbackConfirm": {
+    "message": "Restore previous version of this file?"
+  },
+  "fmRollbackSuccess": {
+    "message": "✓ Previous version restored."
   }
 }
