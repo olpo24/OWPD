@@ -35,6 +35,39 @@ add_action( 'rest_api_init', function () {
 } );
 
 /**
+ * Registriert einen Shutdown-Handler für OWPD-Backup-Requests, damit auch Fatal Errors
+ * (z. B. Memory Limit) als lesbares JSON statt einer leeren 500-HTML-Seite zurückkommen.
+ */
+function owpd_backup_register_fatal_guard() {
+	static $registered = false;
+	if ( $registered ) {
+		return;
+	}
+	$registered = true;
+
+	register_shutdown_function( function () {
+		$err = error_get_last();
+		if ( ! $err ) {
+			return;
+		}
+		$fatal_types = array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR );
+		if ( in_array( $err['type'], $fatal_types, true ) && ! headers_sent() ) {
+			http_response_code( 500 );
+			header( 'Content-Type: application/json; charset=utf-8' );
+			echo wp_json_encode( array(
+				'ok'      => false,
+				'message' => sprintf(
+					'PHP Fatal Error: %s in %s:%d',
+					$err['message'],
+					basename( $err['file'] ),
+					$err['line']
+				),
+			) );
+		}
+	} );
+}
+
+/**
  * Liefert ein zuverlässiges, geschütztes Backup-Verzeichnis unter wp-content/uploads/owpd-backups/
  * und bereinigt alte temporäre Dateien (> 30 Minuten).
  */
@@ -81,6 +114,7 @@ function owpd_backup_site_slug() {
  */
 function owpd_rest_backup_db( WP_REST_Request $request ) {
 	global $wpdb;
+	owpd_backup_register_fatal_guard();
 
 	if ( ! function_exists( 'gzopen' ) ) {
 		return new WP_REST_Response( array(
@@ -184,6 +218,8 @@ function owpd_rest_backup_db( WP_REST_Request $request ) {
  * 2) Files-Backup: Schnelle, speichersparende Dateilisten-Inventarisierung
  */
 function owpd_rest_backup_files_init( WP_REST_Request $request ) {
+	owpd_backup_register_fatal_guard();
+
 	if ( ! class_exists( 'ZipArchive' ) ) {
 		return new WP_REST_Response( array(
 			'ok'      => false,
@@ -309,124 +345,157 @@ function owpd_rest_backup_files_init( WP_REST_Request $request ) {
 }
 
 /**
- * 3) Files-Backup: Performantes Chunked-Zipping per SplFileObject-Seek (ohne RAM-Overhead)
+ * 3) Files-Backup: Speicherschonendes Chunked-Zipping (max. 250 Dateien / 25 MB / 3.5s pro Request)
  */
 function owpd_rest_backup_files_step( WP_REST_Request $request ) {
-	$params = $request->get_json_params();
-	$job_id = isset( $params['jobId'] ) ? preg_replace( '/[^a-zA-Z0-9]/', '', $params['jobId'] ) : '';
+	owpd_backup_register_fatal_guard();
 
-	if ( empty( $job_id ) ) {
-		return new WP_REST_Response( array(
-			'ok'      => false,
-			'message' => 'Missing jobId.',
-		), 400 );
-	}
+	try {
+		$params = $request->get_json_params();
+		if ( ! is_array( $params ) ) {
+			$raw_body = $request->get_body();
+			$params   = json_decode( (string) $raw_body, true );
+		}
+		$job_id = isset( $params['jobId'] ) ? preg_replace( '/[^a-zA-Z0-9]/', '', (string) $params['jobId'] ) : '';
 
-	$dir       = owpd_backup_get_dir();
-	$meta_path = $dir . '/owpd-job-' . $job_id . '.json';
+		if ( empty( $job_id ) ) {
+			return new WP_REST_Response( array(
+				'ok'      => false,
+				'message' => 'Missing jobId in step request.',
+			), 400 );
+		}
 
-	if ( ! file_exists( $meta_path ) ) {
-		return new WP_REST_Response( array(
-			'ok'      => false,
-			'message' => 'Backup job not found or expired.',
-		), 404 );
-	}
+		$dir       = owpd_backup_get_dir();
+		$meta_path = $dir . '/owpd-job-' . $job_id . '.json';
 
-	@set_time_limit( 60 );
+		if ( ! file_exists( $meta_path ) ) {
+			return new WP_REST_Response( array(
+				'ok'      => false,
+				'message' => 'Backup job not found or expired.',
+			), 404 );
+		}
 
-	$job = json_decode( file_get_contents( $meta_path ), true );
-	if ( ! is_array( $job ) || empty( $job['listPath'] ) || ! file_exists( $job['listPath'] ) ) {
-		return new WP_REST_Response( array(
-			'ok'      => false,
-			'message' => 'Corrupted or missing backup file list.',
-		), 500 );
-	}
+		@set_time_limit( 120 );
 
-	$zip   = new ZipArchive();
-	$flags = ( (int) $job['processed'] === 0 ) ? ( ZipArchive::CREATE | ZipArchive::OVERWRITE ) : ZipArchive::CREATE;
-	if ( $zip->open( $job['zipPath'], $flags ) !== true ) {
-		return new WP_REST_Response( array(
-			'ok'      => false,
-			'message' => 'Unable to open ZIP archive.',
-		), 500 );
-	}
+		$job = json_decode( (string) file_get_contents( $meta_path ), true );
+		if ( ! is_array( $job ) || empty( $job['listPath'] ) || ! file_exists( $job['listPath'] ) ) {
+			return new WP_REST_Response( array(
+				'ok'      => false,
+				'message' => 'Corrupted or missing backup file list.',
+			), 500 );
+		}
 
-	// Bereits komprimierte Formate ohne CPU-Overhead speichern (CM_STORE)
-	$no_compress_exts = array(
-		'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif',
-		'mp4', 'webm', 'mov', 'mp3', 'ogg', 'wav',
-		'zip', 'gz', 'tar', '7z', 'rar', 'pdf', 'woff', 'woff2',
-	);
+		$zip   = new ZipArchive();
+		$flags = ( (int) $job['processed'] === 0 ) ? ( ZipArchive::CREATE | ZipArchive::OVERWRITE ) : ZipArchive::CREATE;
+		$open_res = $zip->open( $job['zipPath'], $flags );
+		if ( $open_res !== true ) {
+			return new WP_REST_Response( array(
+				'ok'      => false,
+				'message' => 'Unable to open ZIP archive (ZipArchive code ' . $open_res . ').',
+			), 500 );
+		}
 
-	$start_time  = microtime( true );
-	$time_budget = 7.5;
-	$max_batch   = 1000;
-	$count_batch = 0;
+		// Bereits komprimierte Formate ohne CPU-Overhead speichern (CM_STORE)
+		$no_compress_exts = array(
+			'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif',
+			'mp4', 'webm', 'mov', 'mp3', 'ogg', 'wav',
+			'zip', 'gz', 'tar', '7z', 'rar', 'pdf', 'woff', 'woff2',
+		);
 
-	$total     = (int) $job['total'];
-	$processed = (int) $job['processed'];
+		$start_time   = microtime( true );
+		$time_budget  = 3.5;              // Schnelle Rückmeldung, damit close() genug Zeit hat
+		$max_batch    = 250;              // Max. 250 offene File-Handles gleichzeitig bis close()
+		$max_bytes    = 25 * 1024 * 1024; // Max. 25 MB Daten pro close()-Zyklus
+		$count_batch  = 0;
+		$bytes_batch  = 0;
 
-	$file_obj = new SplFileObject( $job['listPath'], 'rb' );
-	$file_obj->seek( $processed );
+		$total     = (int) $job['total'];
+		$processed = (int) $job['processed'];
 
-	while ( $processed < $total && ! $file_obj->eof() ) {
-		$line = rtrim( (string) $file_obj->current(), "\r\n" );
-		$file_obj->next();
+		$file_obj = new SplFileObject( $job['listPath'], 'rb' );
+		if ( $processed > 0 ) {
+			$file_obj->seek( $processed );
+		}
 
-		if ( $line !== '' && strpos( $line, "\t" ) !== false ) {
-			list( $rel, $abs ) = explode( "\t", $line, 2 );
-			if ( is_file( $abs ) && is_readable( $abs ) ) {
-				if ( $zip->addFile( $abs, $rel ) ) {
-					$ext = strtolower( pathinfo( $rel, PATHINFO_EXTENSION ) );
-					if ( in_array( $ext, $no_compress_exts, true ) && method_exists( $zip, 'setCompressionName' ) ) {
-						$zip->setCompressionName( $rel, ZipArchive::CM_STORE );
+		while ( $processed < $total && ! $file_obj->eof() ) {
+			$line = rtrim( (string) $file_obj->current(), "\r\n" );
+			$file_obj->next();
+
+			if ( $line !== '' && strpos( $line, "\t" ) !== false ) {
+				list( $rel, $abs ) = explode( "\t", $line, 2 );
+				if ( is_file( $abs ) && is_readable( $abs ) ) {
+					$fsize = (int) @filesize( $abs );
+					if ( $zip->addFile( $abs, $rel ) ) {
+						$bytes_batch += $fsize;
+						$ext = strtolower( pathinfo( $rel, PATHINFO_EXTENSION ) );
+						if ( in_array( $ext, $no_compress_exts, true ) && method_exists( $zip, 'setCompressionName' ) ) {
+							$zip->setCompressionName( $rel, ZipArchive::CM_STORE );
+						}
 					}
 				}
 			}
+
+			$processed++;
+			$count_batch++;
+
+			if (
+				$count_batch >= $max_batch ||
+				$bytes_batch >= $max_bytes ||
+				( microtime( true ) - $start_time ) >= $time_budget
+			) {
+				break;
+			}
 		}
 
-		$processed++;
-		$count_batch++;
+		$file_obj = null;
 
-		if ( $count_batch >= $max_batch || ( microtime( true ) - $start_time ) >= $time_budget ) {
-			break;
+		if ( ! $zip->close() ) {
+			return new WP_REST_Response( array(
+				'ok'      => false,
+				'message' => 'ZipArchive::close() failed while writing chunk.',
+			), 500 );
 		}
-	}
 
-	$file_obj = null;
-	$zip->close();
+		$done = ( $processed >= $total );
+		if ( $done ) {
+			@unlink( $meta_path );
+			@unlink( $job['listPath'] );
+			$final_size = file_exists( $job['zipPath'] ) ? filesize( $job['zipPath'] ) : 0;
 
-	$done = ( $processed >= $total );
-	if ( $done ) {
-		@unlink( $meta_path );
-		@unlink( $job['listPath'] );
-		$final_size = file_exists( $job['zipPath'] ) ? filesize( $job['zipPath'] ) : 0;
+			return new WP_REST_Response( array(
+				'ok'        => true,
+				'done'      => true,
+				'processed' => $processed,
+				'total'     => $total,
+				'file'      => $job['zipName'],
+				'size'      => $final_size,
+			), 200 );
+		}
+
+		$job['processed'] = $processed;
+		file_put_contents( $meta_path, wp_json_encode( $job ) );
 
 		return new WP_REST_Response( array(
 			'ok'        => true,
-			'done'      => true,
+			'done'      => false,
 			'processed' => $processed,
 			'total'     => $total,
-			'file'      => $job['zipName'],
-			'size'      => $final_size,
 		), 200 );
+
+	} catch ( Throwable $e ) {
+		return new WP_REST_Response( array(
+			'ok'      => false,
+			'message' => 'Backup step exception: ' . $e->getMessage() . ' (' . basename( $e->getFile() ) . ':' . $e->getLine() . ')',
+		), 500 );
 	}
-
-	$job['processed'] = $processed;
-	file_put_contents( $meta_path, wp_json_encode( $job ) );
-
-	return new WP_REST_Response( array(
-		'ok'        => true,
-		'done'      => false,
-		'processed' => $processed,
-		'total'     => $total,
-	), 200 );
 }
 
 /**
  * 4) Sicheres Streaming des Backup-Archivs + anschließendes Cleanup auf dem Server
  */
 function owpd_rest_backup_download( WP_REST_Request $request ) {
+	owpd_backup_register_fatal_guard();
+
 	$raw_file = (string) $request->get_param( 'file' );
 	$filename = basename( $raw_file );
 
