@@ -1,18 +1,24 @@
 /**
  * OWPD Backup Module (Pro & Ultimate)
- * Handles 1-Click Database (.sql.gz) and Chunked Files (.zip) Backups.
+ *
+ * Project: Olpo's WordPressDock (OWPD)
+ * Author:  Ole Poetter
+ * Version: 0.6.2-beta
  */
 (function (global) {
   'use strict';
 
-  function buildAuthHeaders(site) {
+  function buildAuthHeaders(site, isJson = true) {
     const token = btoa(`${site.username}:${site.appPassword}`);
-    return {
+    const headers = {
       Authorization: `Basic ${token}`,
-      'X-OWPD-Authorization': `Basic ${token}`,
-      Accept: 'application/json',
-      'Content-Type': 'application/json'
+      'X-OWPD-Authorization': `Basic ${token}`
     };
+    if (isJson) {
+      headers.Accept = 'application/json';
+      headers['Content-Type'] = 'application/json';
+    }
+    return headers;
   }
 
   function triggerBrowserDownload(blob, filename) {
@@ -23,12 +29,17 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  async function downloadBackupFile(site, filename, onProgress) {
+  async function downloadBackupFile(site, filename, expectedSize, onProgress) {
     if (typeof onProgress === 'function') {
-      onProgress({ phase: 'downloading', percent: 95 });
+      onProgress({
+        phase: 'downloading',
+        percent: 90,
+        loadedBytes: 0,
+        totalBytes: expectedSize || 0
+      });
     }
 
     const cleanUrl = site.url.replace(/\/$/, '');
@@ -36,18 +47,65 @@
 
     const res = await fetch(dlUrl, {
       method: 'GET',
-      headers: buildAuthHeaders(site)
+      headers: buildAuthHeaders(site, false),
+      cache: 'no-store'
     });
 
     if (!res.ok) {
-      throw new Error(`Download failed (HTTP ${res.status})`);
+      let detail = '';
+      try {
+        const errJson = await res.json();
+        if (errJson && errJson.message) detail = ` – ${errJson.message}`;
+      } catch (_) {
+        // Ignorieren falls kein JSON
+      }
+      throw new Error(`Download failed (HTTP ${res.status}${detail})`);
     }
 
-    const blob = await res.blob();
+    const contentLengthHeader = res.headers.get('Content-Length') || res.headers.get('X-OWPD-File-Size');
+    const totalBytes = contentLengthHeader ? parseInt(contentLengthHeader, 10) : (expectedSize || 0);
+
+    let blob;
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let loadedBytes = 0;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          loadedBytes += value.byteLength;
+
+          if (typeof onProgress === 'function') {
+            const dlRatio = totalBytes > 0 ? Math.min(1, loadedBytes / totalBytes) : 0.5;
+            const overallPct = Math.min(99, Math.round(90 + dlRatio * 9));
+            onProgress({
+              phase: 'downloading',
+              percent: overallPct,
+              loadedBytes,
+              totalBytes
+            });
+          }
+        }
+      }
+
+      const mimeType = res.headers.get('Content-Type') || 'application/octet-stream';
+      blob = new Blob(chunks, { type: mimeType });
+    } else {
+      blob = await res.blob();
+    }
+
     triggerBrowserDownload(blob, filename);
 
     if (typeof onProgress === 'function') {
-      onProgress({ phase: 'done', percent: 100 });
+      onProgress({
+        phase: 'done',
+        percent: 100,
+        loadedBytes: blob.size,
+        totalBytes: blob.size
+      });
     }
   }
 
@@ -70,7 +128,7 @@
       const cleanUrl = site.url.replace(/\/$/, '');
       const res = await fetch(`${cleanUrl}/wp-json/owpd/v1/backup/db`, {
         method: 'POST',
-        headers: buildAuthHeaders(site)
+        headers: buildAuthHeaders(site, true)
       });
 
       const data = await res.json();
@@ -78,7 +136,7 @@
         throw new Error(data.message || `DB Backup failed (HTTP ${res.status})`);
       }
 
-      await downloadBackupFile(site, data.file, onProgress);
+      await downloadBackupFile(site, data.file, data.size || 0, onProgress);
       return data;
     },
 
@@ -94,7 +152,7 @@
       }
 
       const cleanUrl = site.url.replace(/\/$/, '');
-      const headers = buildAuthHeaders(site);
+      const headers = buildAuthHeaders(site, true);
 
       if (typeof onProgress === 'function') {
         onProgress({ phase: 'scanning', percent: 5 });
@@ -113,7 +171,7 @@
       const jobId = initData.jobId;
       const total = Math.max(1, initData.total || 1);
 
-      // Schritt 2: In 4-Sekunden-Häppchen zippen
+      // Schritt 2: In performanten Batches zippen
       let done = false;
       let finalFile = null;
       let finalSize = 0;
@@ -130,7 +188,7 @@
         }
 
         const processed = stepData.processed || 0;
-        const pct = Math.min(90, Math.max(10, Math.round((processed / total) * 85) + 5));
+        const pct = Math.min(89, Math.max(10, Math.round((processed / total) * 80) + 9));
 
         if (typeof onProgress === 'function') {
           onProgress({
@@ -148,8 +206,8 @@
         }
       }
 
-      // Schritt 3: Herunterladen & auf Server löschen
-      await downloadBackupFile(site, finalFile, onProgress);
+      // Schritt 3: Stream-Download mit Fortschritt & Cleanup auf Server
+      await downloadBackupFile(site, finalFile, finalSize, onProgress);
       return { file: finalFile, size: finalSize, total };
     }
   };
