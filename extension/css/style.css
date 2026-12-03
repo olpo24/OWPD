@@ -931,3 +931,48 @@ body {
   border-color: var(--accent, #e8501f);
   color: #ffffff;
 }
+/* ==========================================================================
+   1-Click Login Hover: Exakte Kopplung an [data-accent] aus js/themes.js
+   ========================================================================== */
+
+:root[data-accent="carbon-orange"] .owpd-btn--login:hover:not(:disabled),
+:root[data-accent="carbon-orange"] .owpd-btn--login:focus-visible:not(:disabled) {
+  background-color: #e8501f;
+  border-color: #e8501f;
+  color: #ffffff;
+}
+
+:root[data-accent="electric-cobalt"] .owpd-btn--login:hover:not(:disabled),
+:root[data-accent="electric-cobalt"] .owpd-btn--login:focus-visible:not(:disabled) {
+  background-color: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+:root[data-accent="emerald-mint"] .owpd-btn--login:hover:not(:disabled),
+:root[data-accent="emerald-mint"] .owpd-btn--login:focus-visible:not(:disabled) {
+  background-color: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+:root[data-accent="amber-volt"] .owpd-btn--login:hover:not(:disabled),
+:root[data-accent="amber-volt"] .owpd-btn--login:focus-visible:not(:disabled) {
+  background-color: #d97706;
+  border-color: #d97706;
+  color: #ffffff;
+}
+
+:root[data-accent="cyber-violet"] .owpd-btn--login:hover:not(:disabled),
+:root[data-accent="cyber-violet"] .owpd-btn--login:focus-visible:not(:disabled) {
+  background-color: #7c3aed;
+  border-color: #7c3aed;
+  color: #ffffff;
+}
+
+:root[data-accent="crimson-rose"] .owpd-btn--login:hover:not(:disabled),
+:root[data-accent="crimson-rose"] .owpd-btn--login:focus-visible:not(:disabled) {
+  background-color: #e11d48;
+  border-color: #e11d48;
+  color: #ffffff;
+}
