@@ -20,33 +20,32 @@ if ( ! defined( 'OWPD_ROLLBACK_STATE_FILE' ) ) {
  */
 function owpd_fm_register_shutdown_rollback() {
 	register_shutdown_function( function () {
-		$error = error_get_last();
-		if ( ! $error ) {
-			return;
-		}
-
-		$fatal_types = [ E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR ];
-		if ( ! in_array( $error['type'], $fatal_types, true ) ) {
-			return;
-		}
-
 		if ( ! file_exists( OWPD_ROLLBACK_STATE_FILE ) ) {
 			return;
 		}
 
+		$error       = error_get_last();
+		$fatal_types = [ E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR ];
+		$is_fatal    = is_array( $error ) && in_array( $error['type'], $fatal_types, true );
+
 		$raw   = @file_get_contents( OWPD_ROLLBACK_STATE_FILE );
 		$state = $raw ? json_decode( $raw, true ) : null;
 		if ( ! is_array( $state ) || empty( $state['target'] ) || empty( $state['backup'] ) ) {
-			return;
-		}
-
-		// Rollback-Fenster: maximal 120 Sekunden nach dem Speichervorgang
-		if ( time() - (int) ( $state['timestamp'] ?? 0 ) > 120 ) {
 			@unlink( OWPD_ROLLBACK_STATE_FILE );
 			return;
 		}
 
-		if ( file_exists( $state['backup'] ) ) {
+		// Wenn kein Fatal Error aufgetreten ist und dies nicht der schreibende Request selbst war,
+		// hat WordPress die geänderte PHP-Datei erfolgreich geladen -> Rollback-Sperre aufheben!
+		if ( ! $is_fatal ) {
+			if ( empty( $GLOBALS['owpd_fm_just_wrote'] ) ) {
+				@unlink( OWPD_ROLLBACK_STATE_FILE );
+			}
+			return;
+		}
+
+		// Rollback-Fenster bei Fatal Error: maximal 120 Sekunden nach dem Speichervorgang
+		if ( time() - (int) ( $state['timestamp'] ?? 0 ) <= 120 && file_exists( $state['backup'] ) ) {
 			@copy( $state['backup'], $state['target'] );
 			@unlink( $state['backup'] );
 		}
@@ -82,6 +81,12 @@ add_action( 'rest_api_init', function () {
 	register_rest_route( $namespace, '/files/rollback', [
 		'methods'             => 'POST',
 		'callback'            => 'owpd_fm_rest_rollback',
+		'permission_callback' => 'owpd_fm_permission_check',
+	] );
+
+	register_rest_route( $namespace, '/files/health', [
+		'methods'             => 'GET',
+		'callback'            => 'owpd_fm_rest_health',
 		'permission_callback' => 'owpd_fm_permission_check',
 	] );
 } );
@@ -122,11 +127,26 @@ function owpd_fm_permission_check( WP_REST_Request $request ) {
 function owpd_fm_normalize_path( $path ) {
 	$real = realpath( $path );
 	$norm = str_replace( '\\', '/', $real !== false ? $real : (string) $path );
-	// Windows-Laufwerksbuchstaben einheitlich kleinschreiben (c:/... vs C:/...)
-	if ( preg_match( '/^[A-Z]:\//', $norm ) ) {
-		$norm = lcfirst( $norm );
-	}
 	return rtrim( $norm, '/' );
+}
+
+/**
+ * Prüft case-insensitiv auf Windows und case-sensitiv auf Unix, ob $path in $base liegt
+ */
+function owpd_fm_is_subpath( $path, $base ) {
+	$path_norm = owpd_fm_normalize_path( $path );
+	$base_norm = owpd_fm_normalize_path( $base );
+	if ( $path_norm === '' || $base_norm === '' ) {
+		return false;
+	}
+
+	if ( PHP_OS_FAMILY === 'Windows' ) {
+		return strcasecmp( $path_norm, $base_norm ) === 0
+			|| stripos( $path_norm, $base_norm . '/' ) === 0;
+	}
+
+	return $path_norm === $base_norm
+		|| strpos( $path_norm, $base_norm . '/' ) === 0;
 }
 
 /**
@@ -146,10 +166,7 @@ function owpd_fm_resolve_safe_path( $relative_path ) {
 		return new WP_Error( 'owpd_not_found', 'Path does not exist.', [ 'status' => 404 ] );
 	}
 
-	$root_norm = owpd_fm_normalize_path( $root );
-	$real_norm = owpd_fm_normalize_path( $real );
-
-	if ( $real_norm !== $root_norm && strpos( $real_norm, $root_norm . '/' ) !== 0 ) {
+	if ( ! owpd_fm_is_subpath( $real, $root ) ) {
 		return new WP_Error( 'owpd_traversal', 'Path outside WordPress root is forbidden.', [ 'status' => 403 ] );
 	}
 
@@ -157,30 +174,41 @@ function owpd_fm_resolve_safe_path( $relative_path ) {
 }
 
 /**
- * Prüft, ob eine Datei als kritische Systemdatei eingestuft wird
+ * Prüft zuverlässig, ob eine Datei als kritische Systemdatei eingestuft wird
  */
-function owpd_fm_is_critical_path( $real_path ) {
-	$root_norm = owpd_fm_normalize_path( ABSPATH );
-	$file_norm = owpd_fm_normalize_path( $real_path );
-
-	if ( strpos( $file_norm, $root_norm . '/' ) === 0 ) {
-		$rel = substr( $file_norm, strlen( $root_norm ) + 1 );
-	} else {
-		$rel = ltrim( $file_norm, '/' );
-	}
-
-	$base           = basename( $rel );
+function owpd_fm_is_critical_path( $real_path, $rel_hint = '' ) {
+	$base           = basename( (string) $real_path );
 	$critical_names = [ 'wp-config.php', '.htaccess', 'owpd-companion.php', 'filemanager.php' ];
 	if ( in_array( $base, $critical_names, true ) ) {
 		return true;
 	}
 
-	// Dateien außerhalb von wp-content (z. B. wp-admin, wp-includes, Root-Dateien) sind kritisch
-	if ( strpos( $rel, 'wp-content/' ) !== 0 ) {
-		return true;
+	if ( defined( 'WP_CONTENT_DIR' ) && owpd_fm_is_subpath( $real_path, WP_CONTENT_DIR ) ) {
+		return false;
 	}
 
-	return false;
+	$rel_clean = ltrim( str_replace( '\\', '/', (string) $rel_hint ), '/' );
+	if ( $rel_clean !== '' && strpos( $rel_clean, '..' ) === false ) {
+		if ( strpos( $rel_clean, 'wp-content/' ) === 0 ) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/**
+ * GET /wp-json/owpd/v1/files/health
+ */
+function owpd_fm_rest_health() {
+	if ( file_exists( OWPD_ROLLBACK_STATE_FILE ) ) {
+		@unlink( OWPD_ROLLBACK_STATE_FILE );
+	}
+
+	return rest_ensure_response( [
+		'ok'   => true,
+		'time' => time(),
+	] );
 }
 
 /**
@@ -197,9 +225,7 @@ function owpd_fm_rest_list( WP_REST_Request $request ) {
 		return new WP_Error( 'owpd_not_dir', 'Target is not a directory.', [ 'status' => 400 ] );
 	}
 
-	$root_norm   = owpd_fm_normalize_path( ABSPATH );
-	$dir_norm    = owpd_fm_normalize_path( $real_dir );
-	$current_rel = $dir_norm === $root_norm ? '' : ltrim( substr( $dir_norm, strlen( $root_norm ) ), '/' );
+	$current_rel = trim( str_replace( '\\', '/', (string) $rel_path ), '/' );
 
 	$entries = @scandir( $real_dir );
 	if ( $entries === false ) {
@@ -233,7 +259,7 @@ function owpd_fm_rest_list( WP_REST_Request $request ) {
 			'size'     => $is_dir ? 0 : (int) @filesize( $full ),
 			'mtime'    => (int) @filemtime( $full ),
 			'writable' => is_writable( $full ),
-			'critical' => ! $is_dir && owpd_fm_is_critical_path( $full ),
+			'critical' => ! $is_dir && owpd_fm_is_critical_path( $full, $item_rel ),
 			'editable' => ! $is_dir && in_array( $ext, $editable_exts, true ),
 			'ext'      => $ext,
 		];
@@ -287,14 +313,16 @@ function owpd_fm_rest_read( WP_REST_Request $request ) {
 		return new WP_Error( 'owpd_binary_file', 'Binary files cannot be opened in the code editor.', [ 'status' => 415 ] );
 	}
 
+	$clean_rel = trim( str_replace( '\\', '/', (string) $rel_path ), '/' );
+
 	return rest_ensure_response( [
 		'ok'       => true,
-		'path'     => ltrim( $rel_path, '/' ),
+		'path'     => $clean_rel,
 		'name'     => basename( $real_file ),
 		'size'     => $size,
 		'mtime'    => (int) @filemtime( $real_file ),
 		'writable' => is_writable( $real_file ),
-		'critical' => owpd_fm_is_critical_path( $real_file ),
+		'critical' => owpd_fm_is_critical_path( $real_file, $clean_rel ),
 		'content'  => $content,
 	] );
 }
@@ -358,7 +386,8 @@ function owpd_fm_rest_write( WP_REST_Request $request ) {
 		return new WP_Error( 'owpd_not_writable', 'File is not writable on server.', [ 'status' => 403 ] );
 	}
 
-	$is_critical = owpd_fm_is_critical_path( $real_file );
+	$clean_rel   = trim( str_replace( '\\', '/', (string) $rel_path ), '/' );
+	$is_critical = owpd_fm_is_critical_path( $real_file, $clean_rel );
 	if ( $is_critical && ! $confirm_critical ) {
 		return new WP_Error(
 			'owpd_critical_confirmation_required',
@@ -385,14 +414,15 @@ function owpd_fm_rest_write( WP_REST_Request $request ) {
 		return new WP_Error( 'owpd_backup_failed', 'Could not create safety backup before writing.', [ 'status' => 500 ] );
 	}
 
-	// 3. Rollback-Marker schreiben, falls beim nächsten Request ein PHP Fatal Error auftritt
+	// 3. Rollback-Marker schreiben (wird beim nächsten fehlerfreien Request automatisch gelöscht)
 	if ( $ext === 'php' ) {
+		$GLOBALS['owpd_fm_just_wrote'] = true;
 		@file_put_contents(
 			OWPD_ROLLBACK_STATE_FILE,
 			wp_json_encode( [
 				'target'    => $real_file,
 				'backup'    => $backup_file,
-				'rel_path'  => ltrim( $rel_path, '/' ),
+				'rel_path'  => $clean_rel,
 				'timestamp' => time(),
 			] )
 		);
@@ -413,7 +443,7 @@ function owpd_fm_rest_write( WP_REST_Request $request ) {
 
 	return rest_ensure_response( [
 		'ok'          => true,
-		'path'        => ltrim( $rel_path, '/' ),
+		'path'        => $clean_rel,
 		'size'        => (int) @filesize( $real_file ),
 		'mtime'       => (int) @filemtime( $real_file ),
 		'lintChecked' => $lint_checked,
@@ -456,10 +486,11 @@ function owpd_fm_rest_rollback( WP_REST_Request $request ) {
 	}
 
 	$restored_content = @file_get_contents( $real_file );
+	$clean_rel        = trim( str_replace( '\\', '/', (string) $rel_path ), '/' );
 
 	return rest_ensure_response( [
 		'ok'      => true,
-		'path'    => ltrim( $rel_path, '/' ),
+		'path'    => $clean_rel,
 		'content' => $restored_content !== false ? $restored_content : '',
 	] );
 }
