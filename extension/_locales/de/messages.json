@@ -20,6 +20,9 @@
   "openDashboard": {
     "message": "Dashboard ↗"
   },
+  "backToDashboard": {
+    "message": "← Zurück zur Übersicht"
+  },
   "searchPlaceholder": {
     "message": "Installation suchen..."
   },
