@@ -4,7 +4,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.3-beta
+ * Version: 0.6.4-beta
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -117,6 +117,19 @@ function owpd_fm_permission_check( WP_REST_Request $request ) {
 }
 
 /**
+ * Normalisiert Dateisystempfade plattformübergreifend (Windows + Linux/macOS)
+ */
+function owpd_fm_normalize_path( $path ) {
+	$real = realpath( $path );
+	$norm = str_replace( '\\', '/', $real !== false ? $real : (string) $path );
+	// Windows-Laufwerksbuchstaben einheitlich kleinschreiben (c:/... vs C:/...)
+	if ( preg_match( '/^[A-Z]:\//', $norm ) ) {
+		$norm = lcfirst( $norm );
+	}
+	return rtrim( $norm, '/' );
+}
+
+/**
  * Pfad sicher innerhalb von ABSPATH auflösen (Anti-Directory-Traversal)
  */
 function owpd_fm_resolve_safe_path( $relative_path ) {
@@ -133,8 +146,8 @@ function owpd_fm_resolve_safe_path( $relative_path ) {
 		return new WP_Error( 'owpd_not_found', 'Path does not exist.', [ 'status' => 404 ] );
 	}
 
-	$root_norm = rtrim( str_replace( '\\', '/', $root ), '/' );
-	$real_norm = rtrim( str_replace( '\\', '/', $real ), '/' );
+	$root_norm = owpd_fm_normalize_path( $root );
+	$real_norm = owpd_fm_normalize_path( $real );
 
 	if ( $real_norm !== $root_norm && strpos( $real_norm, $root_norm . '/' ) !== 0 ) {
 		return new WP_Error( 'owpd_traversal', 'Path outside WordPress root is forbidden.', [ 'status' => 403 ] );
@@ -147,16 +160,22 @@ function owpd_fm_resolve_safe_path( $relative_path ) {
  * Prüft, ob eine Datei als kritische Systemdatei eingestuft wird
  */
 function owpd_fm_is_critical_path( $real_path ) {
-	$root_norm = rtrim( str_replace( '\\', '/', realpath( ABSPATH ) ), '/' );
-	$rel       = ltrim( substr( str_replace( '\\', '/', $real_path ), strlen( $root_norm ) ), '/' );
-	$base      = basename( $rel );
+	$root_norm = owpd_fm_normalize_path( ABSPATH );
+	$file_norm = owpd_fm_normalize_path( $real_path );
 
-	$critical_names = [ 'wp-config.php', '.htaccess', 'owpd-companion.php', 'filemanager.php', 'index.php' ];
+	if ( strpos( $file_norm, $root_norm . '/' ) === 0 ) {
+		$rel = substr( $file_norm, strlen( $root_norm ) + 1 );
+	} else {
+		$rel = ltrim( $file_norm, '/' );
+	}
+
+	$base           = basename( $rel );
+	$critical_names = [ 'wp-config.php', '.htaccess', 'owpd-companion.php', 'filemanager.php' ];
 	if ( in_array( $base, $critical_names, true ) ) {
 		return true;
 	}
 
-	// Dateien außerhalb von wp-content gelten ebenfalls als kritisch
+	// Dateien außerhalb von wp-content (z. B. wp-admin, wp-includes, Root-Dateien) sind kritisch
 	if ( strpos( $rel, 'wp-content/' ) !== 0 ) {
 		return true;
 	}
@@ -178,8 +197,9 @@ function owpd_fm_rest_list( WP_REST_Request $request ) {
 		return new WP_Error( 'owpd_not_dir', 'Target is not a directory.', [ 'status' => 400 ] );
 	}
 
-	$root_norm   = rtrim( str_replace( '\\', '/', realpath( ABSPATH ) ), '/' );
-	$current_rel = ltrim( substr( str_replace( '\\', '/', $real_dir ), strlen( $root_norm ) ), '/' );
+	$root_norm   = owpd_fm_normalize_path( ABSPATH );
+	$dir_norm    = owpd_fm_normalize_path( $real_dir );
+	$current_rel = $dir_norm === $root_norm ? '' : ltrim( substr( $dir_norm, strlen( $root_norm ) ), '/' );
 
 	$entries = @scandir( $real_dir );
 	if ( $entries === false ) {
@@ -198,7 +218,7 @@ function owpd_fm_rest_list( WP_REST_Request $request ) {
 			continue;
 		}
 
-		$full     = $real_dir . '/' . $entry;
+		$full     = $real_dir . DIRECTORY_SEPARATOR . $entry;
 		$item_rel = ( $current_rel !== '' ? $current_rel . '/' : '' ) . $entry;
 		$is_dir   = is_dir( $full );
 		$ext      = $is_dir ? '' : strtolower( pathinfo( $entry, PATHINFO_EXTENSION ) );
