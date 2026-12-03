@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.2-beta
+ * Version: 0.6.4-beta
  */
 
 (() => {
@@ -253,6 +253,18 @@
     }
   }
 
+  function renderDetailFileManagerSection(site) {
+    if (!window.OWPDFileManager || typeof window.OWPDFileManager.renderSection !== 'function') {
+      return;
+    }
+    window.OWPDFileManager.renderSection(site, {
+      isPro: hasProOrUltimate(),
+      accentColor: getActiveAccentHex(),
+      promptUpgrade,
+      showToast,
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // Initialisierung
   // ---------------------------------------------------------------------------
@@ -286,6 +298,7 @@
         if (currentSite) {
           renderDetailSecuritySection(currentSite);
           renderDetailBackupSection(currentSite);
+          renderDetailFileManagerSection(currentSite);
         }
       }
     });
@@ -323,6 +336,7 @@
           if (currentSite) {
             renderDetailSecuritySection(currentSite);
             renderDetailBackupSection(currentSite);
+            renderDetailFileManagerSection(currentSite);
           }
         }
       }
@@ -772,7 +786,6 @@
       });
     }
 
-    // Delegated Click-Handler
     document.body.addEventListener('click', (e) => {
       const proUpsellBtn = e.target.closest('[data-action="upsell-security"]');
       if (proUpsellBtn) {
@@ -953,6 +966,7 @@
     renderDetailLiveDetails(site);
     renderDetailSecuritySection(site);
     renderDetailBackupSection(site);
+    renderDetailFileManagerSection(site);
 
     if (sitesView) sitesView.hidden = true;
     if (settingsView) settingsView.hidden = true;
@@ -1365,7 +1379,6 @@
       }
     };
 
-    // Sync-Hook für Hintergrund-Navigation (wenn User Detail-View verlässt & wieder öffnet)
     site._syncBackupJobUI = (job) => {
       if (!document.getElementById('modal-backup-progress-wrap')) return;
       if (!job) {
@@ -1384,7 +1397,6 @@
       }
     };
 
-    // Falls für diese Site bereits ein Job läuft oder gerade beendet wurde, sofort anzeigen
     if (window.OWPDBackup && typeof window.OWPDBackup.getJob === 'function') {
       const existingJob = window.OWPDBackup.getJob(site.id);
       if (existingJob) {
@@ -1512,7 +1524,7 @@
     if (exportBtn) {
       exportBtn.addEventListener('click', () => {
         const payload = {
-          version: '0.6.2-beta',
+          version: '0.6.4-beta',
           exportedAt: new Date().toISOString(),
           sites: state.sites,
           prefs: state.prefs,
