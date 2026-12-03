@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.1-beta | Author: Ole Poetter (https://olpo.de)"
+    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.2-beta | Author: Ole Poetter (https://olpo.de)"
   },
   "extName": {
     "message": "Olpo's WordPressDock"
@@ -102,6 +102,9 @@
   "navUpdates": {
     "message": "Mit Updates"
   },
+  "navVulnerable": {
+    "message": "Mit Sicherheitslücken"
+  },
   "navOffline": {
     "message": "Offline / Fehler"
   },
@@ -128,6 +131,9 @@
   },
   "statUpdates": {
     "message": "Ausstehende Updates"
+  },
+  "statVulnerabilities": {
+    "message": "Sicherheitslücken"
   },
   "noMatchingSites": {
     "message": "Keine passenden Installationen gefunden."
@@ -195,7 +201,98 @@
     "message": "✓ Alle Plugins, Themes und Core sind auf dem neuesten Stand."
   },
   "companionHint": {
-    "message": "Hinweis: Hinterlege Benutzername + Application Password (und installiere owpd-companion.php auf der WP-Seite), um Live-Updates und 1-Click-Login freizuschalten."
+    "message": "Hinweis: Hinterlege Benutzername + Application Password (und installiere owpd-companion.php auf der WP-Seite), um Live-Updates, Security-Audits und 1-Click-Login freizuschalten."
+  },
+  "securityAuditTitle": {
+    "message": "Sicherheit & Schwachstellen"
+  },
+  "securityProTeaserDesc": {
+    "message": "Prüfe WordPress Core, alle installierten Plugins und Themes automatisch gegen die WPVulnerability-Datenbank (CVE & CVSS-Scores)."
+  },
+  "securityUnlockBtn": {
+    "message": "Security-Audit freischalten"
+  },
+  "securityNeverScanned": {
+    "message": "Noch nicht geprüft"
+  },
+  "securityRequiresCompanion": {
+    "message": "Companion benötigt"
+  },
+  "securityNoVulnsShort": {
+    "message": "0 Lücken · Sicher"
+  },
+  "vulnSingle": {
+    "message": "1 Sicherheitslücke"
+  },
+  "vulnPlural": {
+    "message": "$COUNT$ Sicherheitslücken",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vulnShort": {
+    "message": "Lücken"
+  },
+  "securityFixedIn": {
+    "message": "Behoben in $VER$",
+    "placeholders": {
+      "ver": {
+        "content": "$1"
+      }
+    }
+  },
+  "securityNoPatch": {
+    "message": "Kein Patch verfügbar"
+  },
+  "securityScanNowBtn": {
+    "message": "Jetzt prüfen"
+  },
+  "securityScanning": {
+    "message": "Prüfe..."
+  },
+  "securityCompanionMissingHint": {
+    "message": "Verbinde OWPD Companion mit einem Application Password, um Schwachstellen-Scans durchzuführen."
+  },
+  "securityAllCleanMsg": {
+    "message": "Keine bekannten Sicherheitslücken in Core, Plugins oder Themes gefunden (Quelle: WPVulnerability)."
+  },
+  "securityReadyHint": {
+    "message": "Klicke auf „Jetzt prüfen“, um installierte Komponenten gegen WPVulnerability abzugleichen."
+  },
+  "securityScanCompleteToast": {
+    "message": "Security-Audit erfolgreich abgeschlossen."
+  },
+  "securityScanFailedToast": {
+    "message": "Security-Scan fehlgeschlagen."
+  },
+  "notifVulnTitle": {
+    "message": "OWPD Security-Warnung: $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "notifVulnBodySingle": {
+    "message": "Für $SITE$ wurde 1 Sicherheitslücke erkannt. Klicken, um Details zu prüfen.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "notifVulnBodyPlural": {
+    "message": "Für $SITE$ wurden $COUNT$ Sicherheitslücken erkannt. Klicken, um Details zu prüfen.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
   },
   "importSuccess": {
     "message": "$COUNT$ Installationen importiert.",
@@ -332,7 +429,7 @@
     "message": "Tarif: OWPD Free (max. 3 Instanzen)"
   },
   "licenseFreeDesc": {
-    "message": "Erweitere OWPD mit einer monatlichen Ko-fi Membership auf Pro (6 Instanzen + kommende Pro-Features) oder Ultimate (Unbegrenzt + alle Pro-Features)."
+    "message": "Erweitere OWPD mit einer monatlichen Ko-fi Membership auf Pro (6 Instanzen + Backups & Security-Audit) oder Ultimate (Unbegrenzt + alle Pro-Features)."
   },
   "licenseActivePrefix": {
     "message": "● Aktiv: OWPD"
