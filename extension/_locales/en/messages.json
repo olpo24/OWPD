@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.1-beta | Author: Ole Poetter (https://olpo.de)"
+    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.2-beta | Author: Ole Poetter (https://olpo.de)"
   },
   "extName": {
     "message": "Olpo's WordPressDock"
@@ -102,6 +102,9 @@
   "navUpdates": {
     "message": "With Updates"
   },
+  "navVulnerable": {
+    "message": "With Vulnerabilities"
+  },
   "navOffline": {
     "message": "Offline / Errors"
   },
@@ -128,6 +131,9 @@
   },
   "statUpdates": {
     "message": "Pending Updates"
+  },
+  "statVulnerabilities": {
+    "message": "Security Alerts"
   },
   "noMatchingSites": {
     "message": "No matching installations found."
@@ -195,7 +201,98 @@
     "message": "✓ All plugins, themes, and core are up to date."
   },
   "companionHint": {
-    "message": "Note: Enter Username + Application Password (and install owpd-companion.php on the WP site) to unlock live plugin/core updates and 1-Click Login."
+    "message": "Note: Enter Username + Application Password (and install owpd-companion.php on the WP site) to unlock live plugin/core updates, security audits, and 1-Click Login."
+  },
+  "securityAuditTitle": {
+    "message": "Security & Vulnerabilities"
+  },
+  "securityProTeaserDesc": {
+    "message": "Automatically scan WordPress Core, all installed plugins, and themes against the WPVulnerability database (CVE & CVSS scores)."
+  },
+  "securityUnlockBtn": {
+    "message": "Unlock Security Audit"
+  },
+  "securityNeverScanned": {
+    "message": "Not scanned yet"
+  },
+  "securityRequiresCompanion": {
+    "message": "Companion required"
+  },
+  "securityNoVulnsShort": {
+    "message": "0 Vulns · Secure"
+  },
+  "vulnSingle": {
+    "message": "1 Vulnerability"
+  },
+  "vulnPlural": {
+    "message": "$COUNT$ Vulnerabilities",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vulnShort": {
+    "message": "Vulns"
+  },
+  "securityFixedIn": {
+    "message": "Fixed in $VER$",
+    "placeholders": {
+      "ver": {
+        "content": "$1"
+      }
+    }
+  },
+  "securityNoPatch": {
+    "message": "No patch available"
+  },
+  "securityScanNowBtn": {
+    "message": "Scan now"
+  },
+  "securityScanning": {
+    "message": "Scanning..."
+  },
+  "securityCompanionMissingHint": {
+    "message": "Connect OWPD Companion with an Application Password to run vulnerability scans."
+  },
+  "securityAllCleanMsg": {
+    "message": "No known vulnerabilities found in Core, Plugins, or Themes (Source: WPVulnerability)."
+  },
+  "securityReadyHint": {
+    "message": "Click \"Scan now\" to check installed components against WPVulnerability."
+  },
+  "securityScanCompleteToast": {
+    "message": "Security audit completed."
+  },
+  "securityScanFailedToast": {
+    "message": "Security scan failed."
+  },
+  "notifVulnTitle": {
+    "message": "OWPD Security Alert: $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "notifVulnBodySingle": {
+    "message": "1 security vulnerability was detected on $SITE$. Click to inspect details.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "notifVulnBodyPlural": {
+    "message": "$COUNT$ security vulnerabilities were detected on $SITE$. Click to inspect details.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
   },
   "importSuccess": {
     "message": "$COUNT$ installations imported.",
@@ -332,7 +429,7 @@
     "message": "Plan: OWPD Free (max. 3 sites)"
   },
   "licenseFreeDesc": {
-    "message": "Upgrade with a monthly Ko-fi Membership to Pro (6 sites + upcoming Pro features) or Ultimate (Unlimited sites + all Pro features)."
+    "message": "Upgrade with a monthly Ko-fi Membership to Pro (6 sites + Backups & Security Audit) or Ultimate (Unlimited sites + all Pro features)."
   },
   "licenseActivePrefix": {
     "message": "● Active: OWPD"
