@@ -1,5 +1,6 @@
 /**
  * OWPD File Manager & Code Editor Controller (Pro / Ultimate)
+ * Lightweight Syntax Highlighting for PHP, JS, CSS, JSON
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
@@ -42,6 +43,127 @@
     return `${(num / (1024 * 1024)).toFixed(2)} MB`;
   }
 
+  // ---------------------------------------------------------------------------
+  // Lightweight Syntax Highlighter (PHP, JS, CSS, JSON)
+  // ---------------------------------------------------------------------------
+
+  function detectLanguage(filePath) {
+    const ext = String(filePath || '')
+      .split('.')
+      .pop()
+      .toLowerCase();
+    if (ext === 'php' || ext === 'phtml') return 'php';
+    if (ext === 'js' || ext === 'mjs' || ext === 'jsx' || ext === 'ts') return 'js';
+    if (ext === 'css' || ext === 'scss' || ext === 'less') return 'css';
+    if (ext === 'json') return 'json';
+    return 'plain';
+  }
+
+  function highlightWithTokens(code, regex, classifyMatch) {
+    let out = '';
+    let lastIndex = 0;
+    let match;
+    regex.lastIndex = 0;
+
+    while ((match = regex.exec(code)) !== null) {
+      if (match.index > lastIndex) {
+        out += escapeHtml(code.slice(lastIndex, match.index));
+      }
+      const tokenText = match[0];
+      const cls = classifyMatch(match);
+      out += cls
+        ? `<span class="owpd-tok-${cls}">${escapeHtml(tokenText)}</span>`
+        : escapeHtml(tokenText);
+      lastIndex = match.index + tokenText.length;
+      if (tokenText.length === 0) regex.lastIndex++;
+    }
+
+    if (lastIndex < code.length) {
+      out += escapeHtml(code.slice(lastIndex));
+    }
+    return out;
+  }
+
+  function highlightPhp(code) {
+    const regex =
+      /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*)|(&lt;\?(?:php|=)?|\?&gt;|<\?(?:php|=)?|\?>)|("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|(\$[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*)|\b(abstract|and|array|as|break|callable|case|catch|class|clone|const|continue|declare|default|die|do|echo|else|elseif|empty|enddeclare|endfor|endforeach|endif|endswitch|endwhile|eval|exit|extends|final|finally|fn|for|foreach|function|global|goto|if|implements|include|include_once|instanceof|insteadof|interface|isset|list|match|namespace|new|or|print|private|protected|public|readonly|require|require_once|return|static|switch|throw|trait|try|unset|use|var|while|xor|yield|true|false|null|TRUE|FALSE|NULL)\b|\b(\d+(?:\.\d+)?)\b|\b([a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*)(?=\s*\()/g;
+
+    return highlightWithTokens(code, regex, (m) => {
+      if (m[1]) return 'comment';
+      if (m[2]) return 'tag';
+      if (m[3]) return 'string';
+      if (m[4]) return 'variable';
+      if (m[5]) return 'keyword';
+      if (m[6]) return 'number';
+      if (m[7]) return 'function';
+      return '';
+    });
+  }
+
+  function highlightJs(code) {
+    const regex =
+      /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|(`(?:\\[\s\S]|[^`\\])*`|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|\b(async|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|finally|for|from|function|if|import|in|instanceof|let|new|of|return|static|super|switch|this|throw|try|typeof|var|void|while|with|yield|true|false|null|undefined|NaN|Infinity)\b|\b(\d+(?:\.\d+)?)\b|\b([a-zA-Z_$][\w$]*)(?=\s*\()/g;
+
+    return highlightWithTokens(code, regex, (m) => {
+      if (m[1]) return 'comment';
+      if (m[2]) return 'string';
+      if (m[3]) return 'keyword';
+      if (m[4]) return 'number';
+      if (m[5]) return 'function';
+      return '';
+    });
+  }
+
+  function highlightCss(code) {
+    const regex =
+      /(\/\*[\s\S]*?\*\/)|("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|(@[a-zA-Z-]+)|(--[a-zA-Z0-9_-]+)|([a-zA-Z-]+)(?=\s*:)|(#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|s|ms|deg|fr)?\b)|(!important\b)/g;
+
+    return highlightWithTokens(code, regex, (m) => {
+      if (m[1]) return 'comment';
+      if (m[2]) return 'string';
+      if (m[3]) return 'keyword';
+      if (m[4]) return 'variable';
+      if (m[5]) return 'property';
+      if (m[6]) return 'number';
+      if (m[7]) return 'tag';
+      return '';
+    });
+  }
+
+  function highlightJson(code) {
+    const regex =
+      /("(?:\\[\s\S]|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+
+    return highlightWithTokens(code, regex, (m) => {
+      if (m[1] && m[2]) return 'property';
+      if (m[1]) return 'string';
+      if (m[3]) return 'keyword';
+      if (m[4]) return 'number';
+      return '';
+    });
+  }
+
+  function highlightCode(code, lang) {
+    const normalized = String(code ?? '');
+    let html = '';
+
+    if (lang === 'php') html = highlightPhp(normalized);
+    else if (lang === 'js') html = highlightJs(normalized);
+    else if (lang === 'css') html = highlightCss(normalized);
+    else if (lang === 'json') html = highlightJson(normalized);
+    else html = escapeHtml(normalized);
+
+    // Abschließenden Zeilenumbruch ergänzen, damit Cursor-Höhe & Scroll exakt übereinstimmen
+    if (normalized.endsWith('\n')) {
+      html += '\n ';
+    }
+    return html;
+  }
+
+  // ---------------------------------------------------------------------------
+  // REST API Helper
+  // ---------------------------------------------------------------------------
+
   function buildAuthHeaders(site, extra = {}) {
     const token = btoa(`${site.username}:${site.appPassword}`);
     return {
@@ -74,6 +196,10 @@
 
     return data || { ok: true };
   }
+
+  // ---------------------------------------------------------------------------
+  // UI Renderer
+  // ---------------------------------------------------------------------------
 
   function renderSection(site, helpers = {}) {
     const { isPro = false, accentColor = '#e8501f', promptUpgrade, showToast } = helpers;
@@ -187,6 +313,7 @@
                   <span id="fm-active-file" style="font-family: var(--font-mono); font-size: 1.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                     ${escapeHtml(t('fmNoFileSelected', 'Select a file from the left tree…'))}
                   </span>
+                  <span id="fm-lang-badge" class="owpd-badge owpd-badge--neutral" style="display: none;">TEXT</span>
                   <span id="fm-critical-badge" class="owpd-badge owpd-badge--danger" style="display: none;">
                     ${escapeHtml(t('fmCriticalBadge', 'Critical File'))}
                   </span>
@@ -205,16 +332,19 @@
 
               <div class="owpd-fm-code-wrap">
                 <pre id="fm-gutter" class="owpd-fm-gutter" aria-hidden="true">1</pre>
-                <textarea
-                  id="fm-textarea"
-                  class="owpd-fm-textarea"
-                  spellcheck="false"
-                  autocomplete="off"
-                  autocorrect="off"
-                  autocapitalize="off"
-                  disabled
-                  placeholder="${escapeHtml(t('fmEditorPlaceholder', 'Select an editable file (.php, .js, .css, .json, .html, .log, .htaccess) to view or edit…'))}"
-                ></textarea>
+                <div class="owpd-fm-stage">
+                  <pre id="fm-highlight" class="owpd-fm-highlight" aria-hidden="true"><code id="fm-highlight-code"></code></pre>
+                  <textarea
+                    id="fm-textarea"
+                    class="owpd-fm-textarea"
+                    spellcheck="false"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="off"
+                    disabled
+                    placeholder="${escapeHtml(t('fmEditorPlaceholder', 'Select an editable file (.php, .js, .css, .json, .html, .log, .htaccess) to view or edit…'))}"
+                  ></textarea>
+                </div>
               </div>
 
               <div id="fm-status-bar" style="padding: 0.6rem 1rem; border-top: 1px solid var(--border-color); font-size: 1.15rem; font-family: var(--font-mono); color: var(--text-muted); display: flex; justify-content: space-between; gap: 0.8rem;">
@@ -233,22 +363,36 @@
     const breadcrumb = document.getElementById('fm-breadcrumb');
     const refreshDirBtn = document.getElementById('fm-refresh-dir');
     const activeFileEl = document.getElementById('fm-active-file');
+    const langBadge = document.getElementById('fm-lang-badge');
     const criticalBadge = document.getElementById('fm-critical-badge');
     const dirtyDot = document.getElementById('fm-dirty-dot');
     const rollbackBtn = document.getElementById('fm-rollback-btn');
     const saveBtn = document.getElementById('fm-save-btn');
     const textarea = document.getElementById('fm-textarea');
+    const highlightPre = document.getElementById('fm-highlight');
+    const highlightCodeEl = document.getElementById('fm-highlight-code');
     const gutter = document.getElementById('fm-gutter');
     const statusMsg = document.getElementById('fm-status-msg');
     const fileMeta = document.getElementById('fm-file-meta');
 
-    function updateGutter() {
-      const lineCount = Math.max(1, (textarea.value.match(/\n/g) || []).length + 1);
+    function syncScroll() {
+      gutter.scrollTop = textarea.scrollTop;
+      highlightPre.scrollTop = textarea.scrollTop;
+      highlightPre.scrollLeft = textarea.scrollLeft;
+    }
+
+    function updateEditorView() {
+      const val = textarea.value;
+      const lineCount = Math.max(1, (val.match(/\n/g) || []).length + 1);
       const lines = [];
       for (let i = 1; i <= lineCount; i++) {
         lines.push(i);
       }
       gutter.textContent = lines.join('\n');
+
+      const lang = fmState.openFile ? fmState.openFile.lang : 'plain';
+      highlightCodeEl.innerHTML = highlightCode(val, lang);
+      syncScroll();
     }
 
     function updateDirtyState() {
@@ -350,10 +494,12 @@
       try {
         const res = await apiRequest(site, `files/read?path=${encodeURIComponent(filePath)}`);
         const isCritical = Boolean(res.critical);
+        const lang = detectLanguage(res.path);
 
         fmState.openFile = {
           path: res.path,
           name: res.name,
+          lang,
           content: res.content,
           originalContent: res.content,
           critical: isCritical,
@@ -362,11 +508,13 @@
         };
 
         activeFileEl.textContent = res.path;
+        langBadge.textContent = lang.toUpperCase();
+        langBadge.style.display = 'inline-flex';
         criticalBadge.style.display = isCritical ? 'inline-flex' : 'none';
         rollbackBtn.style.display = 'none';
         textarea.disabled = !res.writable;
         textarea.value = res.content;
-        updateGutter();
+        updateEditorView();
         updateDirtyState();
         renderTree();
 
@@ -386,7 +534,6 @@
 
     async function verifySiteHealthAfterPhpSave(filePath) {
       try {
-        // Prüft über den leichtgewichtigen Health-Endpunkt, ob PHP noch fehlerfrei lädt
         await apiRequest(site, 'files/health');
         return true;
       } catch {
@@ -403,7 +550,7 @@
           if (fmState.openFile && fmState.openFile.path === filePath) {
             fmState.openFile.originalContent = rb.content;
             textarea.value = rb.content;
-            updateGutter();
+            updateEditorView();
             updateDirtyState();
           }
           setStatus(
@@ -510,7 +657,7 @@
         fmState.openFile.hasBackup = false;
         textarea.value = res.content;
         rollbackBtn.style.display = 'none';
-        updateGutter();
+        updateEditorView();
         updateDirtyState();
 
         const msg = t('fmRollbackSuccess', '✓ Previous version restored.');
@@ -572,13 +719,11 @@
     });
 
     textarea?.addEventListener('input', () => {
-      updateGutter();
+      updateEditorView();
       updateDirtyState();
     });
 
-    textarea?.addEventListener('scroll', () => {
-      gutter.scrollTop = textarea.scrollTop;
-    });
+    textarea?.addEventListener('scroll', syncScroll);
 
     textarea?.addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {
@@ -587,7 +732,7 @@
         const end = textarea.selectionEnd;
         textarea.value = `${textarea.value.substring(0, start)}  ${textarea.value.substring(end)}`;
         textarea.selectionStart = textarea.selectionEnd = start + 2;
-        updateGutter();
+        updateEditorView();
         updateDirtyState();
         return;
       }
