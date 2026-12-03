@@ -11,6 +11,82 @@
   const DOWNLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB pro HTTP Range Request
   const MAX_CHUNK_RETRIES = 3;
 
+  const activeJobs = new Map();
+  const listeners = new Set();
+  let unloadGuardAttached = false;
+
+  function handleBeforeUnload(e) {
+    if (OWPDBackup.hasActiveJobs()) {
+      e.preventDefault();
+      e.returnValue = '';
+      return '';
+    }
+  }
+
+  function syncUnloadGuard() {
+    const running = OWPDBackup.hasActiveJobs();
+    if (running && !unloadGuardAttached) {
+      window.addEventListener('beforeunload', handleBeforeUnload);
+      unloadGuardAttached = true;
+    } else if (!running && unloadGuardAttached) {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      unloadGuardAttached = false;
+    }
+  }
+
+  function notifyListeners(job) {
+    syncUnloadGuard();
+    const snapshot = OWPDBackup.getActiveJobs();
+    listeners.forEach((fn) => {
+      try {
+        fn(job ? { ...job } : null, snapshot);
+      } catch (err) {
+        console.error('[OWPDBackup] Listener error:', err);
+      }
+    });
+  }
+
+  function upsertJob(site, type, patch) {
+    const existing = activeJobs.get(site.id) || {
+      siteId: site.id,
+      siteName: site.name || site.url || site.id,
+      type,
+      status: 'running', // 'running' | 'done' | 'error'
+      phase: 'starting',
+      percent: 0,
+      processed: 0,
+      total: 0,
+      loadedBytes: 0,
+      totalBytes: 0,
+      file: '',
+      error: '',
+      updatedAt: Date.now()
+    };
+
+    const updated = {
+      ...existing,
+      ...patch,
+      siteId: site.id,
+      siteName: site.name || existing.siteName,
+      type: type || existing.type,
+      updatedAt: Date.now()
+    };
+
+    activeJobs.set(site.id, updated);
+    notifyListeners(updated);
+    return updated;
+  }
+
+  function scheduleJobRemoval(siteId, delayMs = 6000) {
+    setTimeout(() => {
+      const current = activeJobs.get(siteId);
+      if (current && current.status !== 'running') {
+        activeJobs.delete(siteId);
+        notifyListeners(null);
+      }
+    }, delayMs);
+  }
+
   function buildAuthHeaders(site, isJson = true) {
     const token = btoa(`${site.username}:${site.appPassword}`);
     const headers = {
@@ -101,23 +177,28 @@
     }
   }
 
-  async function downloadBackupFile(site, filename, expectedSize, onProgress) {
+  async function downloadBackupFile(site, type, filename, expectedSize, onProgress) {
     const totalBytes = Number(expectedSize) || 0;
 
-    if (typeof onProgress === 'function') {
-      onProgress({
-        phase: 'downloading',
-        percent: 90,
-        loadedBytes: 0,
-        totalBytes
-      });
-    }
+    const emitProgress = (payload) => {
+      upsertJob(site, type, { status: 'running', ...payload });
+      if (typeof onProgress === 'function') {
+        onProgress(payload);
+      }
+    };
+
+    emitProgress({
+      phase: 'downloading',
+      percent: 90,
+      loadedBytes: 0,
+      totalBytes,
+      file: filename
+    });
 
     const cleanUrl = site.url.replace(/\/$/, '');
     const dlUrl = `${cleanUrl}/wp-json/owpd/v1/backup/download?file=${encodeURIComponent(filename)}`;
     const baseHeaders = buildAuthHeaders(site, false);
 
-    // Wenn die Dateigröße bekannt ist: stabiler 4-MB-Range-Download mit Retry
     if (totalBytes > 0) {
       const parts = [];
       let offset = 0;
@@ -131,16 +212,15 @@
 
         offset += buffer.byteLength;
 
-        if (typeof onProgress === 'function') {
-          const dlRatio = Math.min(1, offset / totalBytes);
-          const overallPct = Math.min(99, Math.round(90 + dlRatio * 9));
-          onProgress({
-            phase: 'downloading',
-            percent: overallPct,
-            loadedBytes: offset,
-            totalBytes
-          });
-        }
+        const dlRatio = Math.min(1, offset / totalBytes);
+        const overallPct = Math.min(99, Math.round(90 + dlRatio * 9));
+        emitProgress({
+          phase: 'downloading',
+          percent: overallPct,
+          loadedBytes: offset,
+          totalBytes,
+          file: filename
+        });
 
         if (buffer.byteLength === 0) {
           break;
@@ -151,14 +231,18 @@
       triggerBrowserDownload(blob, filename);
       await cleanupRemoteBackup(site, filename);
 
+      const donePayload = {
+        phase: 'done',
+        percent: 100,
+        loadedBytes: blob.size,
+        totalBytes: blob.size,
+        file: filename
+      };
+      upsertJob(site, type, { status: 'done', ...donePayload });
       if (typeof onProgress === 'function') {
-        onProgress({
-          phase: 'done',
-          percent: 100,
-          loadedBytes: blob.size,
-          totalBytes: blob.size
-        });
+        onProgress(donePayload);
       }
+      scheduleJobRemoval(site.id, 6000);
       return;
     }
 
@@ -177,17 +261,51 @@
     triggerBrowserDownload(blob, filename);
     await cleanupRemoteBackup(site, filename);
 
+    const donePayload = {
+      phase: 'done',
+      percent: 100,
+      loadedBytes: blob.size,
+      totalBytes: blob.size,
+      file: filename
+    };
+    upsertJob(site, type, { status: 'done', ...donePayload });
     if (typeof onProgress === 'function') {
-      onProgress({
-        phase: 'done',
-        percent: 100,
-        loadedBytes: blob.size,
-        totalBytes: blob.size
-      });
+      onProgress(donePayload);
     }
+    scheduleJobRemoval(site.id, 6000);
   }
 
   const OWPDBackup = {
+    activeJobs,
+
+    getJob(siteId) {
+      if (!siteId) return null;
+      const job = activeJobs.get(siteId);
+      return job ? { ...job } : null;
+    },
+
+    getActiveJobs() {
+      return Array.from(activeJobs.values()).map((j) => ({ ...j }));
+    },
+
+    hasActiveJobs() {
+      for (const job of activeJobs.values()) {
+        if (job.status === 'running') return true;
+      }
+      return false;
+    },
+
+    isSiteRunning(siteId) {
+      const job = activeJobs.get(siteId);
+      return Boolean(job && job.status === 'running');
+    },
+
+    subscribe(listener) {
+      if (typeof listener !== 'function') return () => {};
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
     /**
      * Erstellt ein Database-Backup (.sql.gz) und lädt es herunter.
      */
@@ -198,24 +316,40 @@
       if (!site || !site.username || !site.appPassword) {
         throw new Error('MISSING_CREDENTIALS');
       }
-
-      if (typeof onProgress === 'function') {
-        onProgress({ phase: 'dumping', percent: 35 });
+      if (this.isSiteRunning(site.id)) {
+        throw new Error('BACKUP_ALREADY_RUNNING');
       }
 
-      const cleanUrl = site.url.replace(/\/$/, '');
-      const res = await fetch(`${cleanUrl}/wp-json/owpd/v1/backup/db`, {
-        method: 'POST',
-        headers: buildAuthHeaders(site, true)
-      });
+      const emit = (payload) => {
+        upsertJob(site, 'db', { status: 'running', ...payload });
+        if (typeof onProgress === 'function') onProgress(payload);
+      };
 
-      const data = await parseJsonResponse(res, 'DB Backup failed');
-      if (!res.ok || !data.ok || !data.file) {
-        throw new Error(data.message || `DB Backup failed (HTTP ${res.status})`);
+      try {
+        emit({ phase: 'dumping', percent: 35, error: '' });
+
+        const cleanUrl = site.url.replace(/\/$/, '');
+        const res = await fetch(`${cleanUrl}/wp-json/owpd/v1/backup/db`, {
+          method: 'POST',
+          headers: buildAuthHeaders(site, true)
+        });
+
+        const data = await parseJsonResponse(res, 'DB Backup failed');
+        if (!res.ok || !data.ok || !data.file) {
+          throw new Error(data.message || `DB Backup failed (HTTP ${res.status})`);
+        }
+
+        await downloadBackupFile(site, 'db', data.file, data.size || 0, onProgress);
+        return data;
+      } catch (err) {
+        upsertJob(site, 'db', {
+          status: 'error',
+          phase: 'error',
+          error: err.message || 'Unknown error'
+        });
+        scheduleJobRemoval(site.id, 8000);
+        throw err;
       }
-
-      await downloadBackupFile(site, data.file, data.size || 0, onProgress);
-      return data;
     },
 
     /**
@@ -228,65 +362,81 @@
       if (!site || !site.username || !site.appPassword) {
         throw new Error('MISSING_CREDENTIALS');
       }
-
-      const cleanUrl = site.url.replace(/\/$/, '');
-      const headers = buildAuthHeaders(site, true);
-
-      if (typeof onProgress === 'function') {
-        onProgress({ phase: 'scanning', percent: 5 });
+      if (this.isSiteRunning(site.id)) {
+        throw new Error('BACKUP_ALREADY_RUNNING');
       }
 
-      // Schritt 1: Dateiliste inventarisieren
-      const initRes = await fetch(`${cleanUrl}/wp-json/owpd/v1/backup/files/init`, {
-        method: 'POST',
-        headers
-      });
-      const initData = await parseJsonResponse(initRes, 'Files init failed');
-      if (!initRes.ok || !initData.ok || !initData.jobId) {
-        throw new Error(initData.message || `Files init failed (HTTP ${initRes.status})`);
-      }
+      const emit = (payload) => {
+        upsertJob(site, 'files', { status: 'running', ...payload });
+        if (typeof onProgress === 'function') onProgress(payload);
+      };
 
-      const jobId = initData.jobId;
-      const total = Math.max(1, initData.total || 1);
+      try {
+        const cleanUrl = site.url.replace(/\/$/, '');
+        const headers = buildAuthHeaders(site, true);
 
-      // Schritt 2: In performanten Batches zippen
-      let done = false;
-      let finalFile = null;
-      let finalSize = 0;
+        emit({ phase: 'scanning', percent: 5, error: '' });
 
-      while (!done) {
-        const stepRes = await fetch(`${cleanUrl}/wp-json/owpd/v1/backup/files/step`, {
+        // Schritt 1: Dateiliste inventarisieren
+        const initRes = await fetch(`${cleanUrl}/wp-json/owpd/v1/backup/files/init`, {
           method: 'POST',
-          headers,
-          body: JSON.stringify({ jobId })
+          headers
         });
-        const stepData = await parseJsonResponse(stepRes, 'Files step failed');
-        if (!stepRes.ok || !stepData.ok) {
-          throw new Error(stepData.message || `Files step failed (HTTP ${stepRes.status})`);
+        const initData = await parseJsonResponse(initRes, 'Files init failed');
+        if (!initRes.ok || !initData.ok || !initData.jobId) {
+          throw new Error(initData.message || `Files init failed (HTTP ${initRes.status})`);
         }
 
-        const processed = stepData.processed || 0;
-        const pct = Math.min(89, Math.max(10, Math.round((processed / total) * 80) + 9));
+        const jobId = initData.jobId;
+        const total = Math.max(1, initData.total || 1);
 
-        if (typeof onProgress === 'function') {
-          onProgress({
+        emit({ phase: 'archiving', percent: 10, processed: 0, total });
+
+        // Schritt 2: In performanten Batches zippen
+        let done = false;
+        let finalFile = null;
+        let finalSize = 0;
+
+        while (!done) {
+          const stepRes = await fetch(`${cleanUrl}/wp-json/owpd/v1/backup/files/step`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ jobId })
+          });
+          const stepData = await parseJsonResponse(stepRes, 'Files step failed');
+          if (!stepRes.ok || !stepData.ok) {
+            throw new Error(stepData.message || `Files step failed (HTTP ${stepRes.status})`);
+          }
+
+          const processed = stepData.processed || 0;
+          const pct = Math.min(89, Math.max(10, Math.round((processed / total) * 80) + 9));
+
+          emit({
             phase: 'archiving',
             percent: pct,
             processed,
             total
           });
+
+          if (stepData.done) {
+            done = true;
+            finalFile = stepData.file;
+            finalSize = stepData.size || 0;
+          }
         }
 
-        if (stepData.done) {
-          done = true;
-          finalFile = stepData.file;
-          finalSize = stepData.size || 0;
-        }
+        // Schritt 3: Resumable 4-MB-Range-Download mit Retry & Cleanup auf Server
+        await downloadBackupFile(site, 'files', finalFile, finalSize, onProgress);
+        return { file: finalFile, size: finalSize, total };
+      } catch (err) {
+        upsertJob(site, 'files', {
+          status: 'error',
+          phase: 'error',
+          error: err.message || 'Unknown error'
+        });
+        scheduleJobRemoval(site.id, 8000);
+        throw err;
       }
-
-      // Schritt 3: Resumable 4-MB-Range-Download mit Retry & Cleanup auf Server
-      await downloadBackupFile(site, finalFile, finalSize, onProgress);
-      return { file: finalFile, size: finalSize, total };
     }
   };
 
