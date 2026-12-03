@@ -802,5 +802,50 @@
   },
   "fmRollbackSuccess": {
     "message": "✓ Vorherige Version wiederhergestellt."
+  },
+"expandSidebar": {
+    "message": "Sidebar aufklappen"
+  },
+  "collapseSidebar": {
+    "message": "Sidebar einklappen"
+  },
+  "detailNavMonitor": {
+    "message": "Überwachen"
+  },
+  "detailNavData": {
+    "message": "Daten und Dateien"
+  },
+  "detailNavConfig": {
+    "message": "Konfiguration"
+  },
+  "detailTabOverview": {
+    "message": "Übersicht"
+  },
+  "detailTabUpdates": {
+    "message": "Updates"
+  },
+  "detailTabSecurity": {
+    "message": "Sicherheit"
+  },
+  "detailTabBackups": {
+    "message": "Backups"
+  },
+  "detailTabFiles": {
+    "message": "Dateien"
+  },
+  "detailTabSettings": {
+    "message": "Einstellungen"
+  },
+  "detailOverviewTitle": {
+    "message": "Installations-Übersicht"
+  },
+  "edit": {
+    "message": "Bearbeiten"
+  },
+  "noNotesHint": {
+    "message": "Keine Notizen hinterlegt."
+  },
+  "backupSectionDesc": {
+    "message": "Erstelle bei Bedarf einen komprimierten Datenbank-Dump (.sql.gz) oder ein vollständiges Archiv von wp-content (.zip). Temporäre Dateien werden nach dem Download automatisch vom Server entfernt."
   }
 }
