@@ -158,7 +158,8 @@
       const extra = runningJobs.length > 1 ? ` (+${runningJobs.length - 1})` : '';
       pill.style.borderColor = 'var(--accent, #e8501f)';
       pill.style.color = '';
-      pill.innerHTML = `<span style="display:inline-block;width:0.7rem;height:0.7rem;border-radius:50%;background:var(--accent, #e8501f);flex-shrink:0;"></span>` +
+      pill.innerHTML =
+        `<span style="display:inline-block;width:0.7rem;height:0.7rem;border-radius:50%;background:var(--accent, #e8501f);flex-shrink:0;"></span>` +
         `<span>Backup (${typeLabel}): <strong>${escapeHtml(primary.siteName)}</strong> · ${primary.percent || 0}%${extra}</span>`;
     } else if (primary.status === 'done') {
       pill.style.borderColor = 'var(--success, #16a34a)';
@@ -1093,7 +1094,7 @@
               class="owpd-btn owpd-btn--sm"
               ${!site.companionActive ? 'disabled' : ''}
             >
-              🛡️ ${escapeHtml(t('securityScanNowBtn', 'Scan now'))}
+              ⛨ ${escapeHtml(t('securityScanNowBtn', 'Scan now'))}
             </button>
           </div>
         </div>
@@ -1214,7 +1215,7 @@
             class="owpd-btn owpd-btn--sm ${isPro ? '' : 'is-locked'}"
             ${isPro && !hasAuth ? 'disabled' : ''}
           >
-            🗄️ Database (.sql.gz)
+            ▤ Database (.sql.gz)
           </button>
 
           <button
@@ -1223,7 +1224,7 @@
             class="owpd-btn owpd-btn--sm ${isPro ? '' : 'is-locked'}"
             ${isPro && !hasAuth ? 'disabled' : ''}
           >
-            📦 Files (.zip)
+            ◫ Files (.zip)
           </button>
         </div>
 
@@ -1263,11 +1264,11 @@
     const setButtonsDisabled = (disabled, activeType = null) => {
       if (btnDb) {
         btnDb.disabled = disabled || (isPro && !hasAuth);
-        btnDb.innerHTML = disabled && activeType === 'db' ? '⏳ Database läuft…' : origDbText;
+        btnDb.innerHTML = disabled && activeType === 'db' ? '◷ Database läuft…' : origDbText;
       }
       if (btnFiles) {
         btnFiles.disabled = disabled || (isPro && !hasAuth);
-        btnFiles.innerHTML = disabled && activeType === 'files' ? '⏳ Files läuft…' : origFilesText;
+        btnFiles.innerHTML = disabled && activeType === 'files' ? '◷ Files läuft…' : origFilesText;
       }
     };
 
@@ -1538,14 +1539,14 @@
     if (!site.companionActive) return '';
 
     if (!hasProOrUltimate()) {
-      return `<button type="button" class="owpd-badge owpd-badge--pro-locked" data-action="upsell-security" title="${escapeHtml(t('securityAuditTitle', 'Security Audit'))}">🛡️ Security · PRO</button>`;
+      return `<button type="button" class="owpd-badge owpd-badge--pro-locked" data-action="upsell-security" title="${escapeHtml(t('securityAuditTitle', 'Security Audit'))}">⛨ Security · PRO</button>`;
     }
 
     if (!site.security || !site.security.counts) return '';
 
     const { total = 0, critical = 0, high = 0 } = site.security.counts;
     if (total === 0) {
-      return `<button type="button" class="owpd-badge owpd-badge--online" style="border:none;cursor:pointer;" data-open-security="${escapeHtml(site.id)}">🛡️ 0 Vulns</button>`;
+      return `<button type="button" class="owpd-badge owpd-badge--online" style="border:none;cursor:pointer;" data-open-security="${escapeHtml(site.id)}">⛨ 0 Vulns</button>`;
     }
 
     const isSevere = critical > 0 || high > 0;
@@ -1557,7 +1558,7 @@
         ? `${total} Vuln${total === 1 ? '' : 's'} · ${high} High`
         : `${total} Vuln${total === 1 ? '' : 's'}`;
 
-    return `<button type="button" class="owpd-badge ${badgeClass}" style="border:none;cursor:pointer;" data-open-security="${escapeHtml(site.id)}">⚠️ ${escapeHtml(label)}</button>`;
+    return `<button type="button" class="owpd-badge ${badgeClass}" style="border:none;cursor:pointer;" data-open-security="${escapeHtml(site.id)}">⚠ ${escapeHtml(label)}</button>`;
   }
 
   function renderStats() {
