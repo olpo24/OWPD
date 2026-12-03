@@ -86,6 +86,13 @@
       .replace(/'/g, '&#039;');
   }
 
+  function formatBytes(bytes) {
+    const num = Number(bytes) || 0;
+    if (num <= 0) return '0 MB';
+    const mb = num / (1024 * 1024);
+    return mb >= 10 ? `${mb.toFixed(1)} MB` : `${mb.toFixed(2)} MB`;
+  }
+
   // ---------------------------------------------------------------------------
   // Lizenz-Helper
   // ---------------------------------------------------------------------------
@@ -1129,17 +1136,40 @@
             : ''
         }
 
-        <div id="modal-backup-status" style="margin-top: 0.8rem; font-size: 1.2rem; font-family: var(--font-mono);" hidden></div>
+        <div id="modal-backup-progress-wrap" style="margin-top: 1rem;" hidden>
+          <div style="height: 0.6rem; width: 100%; background: var(--border-color); border-radius: 999px; overflow: hidden;">
+            <div
+              id="modal-backup-progress-bar"
+              style="height: 100%; width: 0%; background: var(--accent, ${accentColor}); transition: width 0.25s ease;"
+            ></div>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; margin-top: 0.55rem; font-size: 1.2rem; font-family: var(--font-mono);">
+            <span id="modal-backup-status"></span>
+            <span id="modal-backup-pct" style="font-weight: 600;">0%</span>
+          </div>
+        </div>
       </div>
     `;
 
     const btnDb = document.getElementById('modal-btn-backup-db');
     const btnFiles = document.getElementById('modal-btn-backup-files');
+    const progressWrap = document.getElementById('modal-backup-progress-wrap');
+    const progressBar = document.getElementById('modal-backup-progress-bar');
     const statusEl = document.getElementById('modal-backup-status');
+    const pctEl = document.getElementById('modal-backup-pct');
 
-    const setButtonsDisabled = (disabled) => {
-      if (btnDb) btnDb.disabled = disabled || (isPro && !hasAuth);
-      if (btnFiles) btnFiles.disabled = disabled || (isPro && !hasAuth);
+    const origDbText = btnDb ? btnDb.innerHTML : '';
+    const origFilesText = btnFiles ? btnFiles.innerHTML : '';
+
+    const setButtonsDisabled = (disabled, activeType = null) => {
+      if (btnDb) {
+        btnDb.disabled = disabled || (isPro && !hasAuth);
+        btnDb.innerHTML = disabled && activeType === 'db' ? '⏳ Database läuft…' : origDbText;
+      }
+      if (btnFiles) {
+        btnFiles.disabled = disabled || (isPro && !hasAuth);
+        btnFiles.innerHTML = disabled && activeType === 'files' ? '⏳ Files läuft…' : origFilesText;
+      }
     };
 
     const startBackup = async (type) => {
@@ -1153,24 +1183,42 @@
         return;
       }
 
-      setButtonsDisabled(true);
-      statusEl.hidden = false;
+      setButtonsDisabled(true, type);
+      progressWrap.hidden = false;
+      progressBar.style.background = `var(--accent, ${accentColor})`;
+      progressBar.style.width = type === 'db' ? '25%' : '5%';
       statusEl.style.color = 'var(--text-main)';
+      pctEl.style.color = 'var(--text-main)';
+      pctEl.textContent = type === 'db' ? '25%' : '5%';
       statusEl.textContent =
-        type === 'db' ? 'Erstelle Datenbank-Dump (.sql.gz)…' : 'Scanne Dateisystem…';
+        type === 'db' ? 'Erstelle Datenbank-Dump (.sql.gz) auf dem Server…' : 'Scanne Dateisystem unter wp-content…';
 
-      const onProgress = ({ phase, percent, processed, total }) => {
+      const onProgress = ({ phase, percent, processed, total, loadedBytes, totalBytes }) => {
+        const safePct = Math.max(0, Math.min(100, percent || 0));
+        progressBar.style.width = `${safePct}%`;
+        pctEl.textContent = `${safePct}%`;
+
         if (phase === 'dumping') {
-          statusEl.textContent = `Datenbank wird exportiert (${percent}%)…`;
+          statusEl.textContent = 'Datenbank wird auf dem Server exportiert & komprimiert…';
         } else if (phase === 'scanning') {
-          statusEl.textContent = 'Dateien unter wp-content werden erfasst…';
+          statusEl.textContent = 'Dateiliste unter wp-content wird erfasst…';
         } else if (phase === 'archiving') {
-          statusEl.textContent = `ZIP wird gepackt: ${processed} / ${total} Dateien (${percent}%)…`;
+          statusEl.textContent = `ZIP wird gepackt: ${processed} / ${total} Dateien…`;
         } else if (phase === 'downloading') {
-          statusEl.textContent = 'Backup wird heruntergeladen…';
+          if (totalBytes > 0) {
+            const dlPct = Math.min(100, Math.round((loadedBytes / totalBytes) * 100));
+            statusEl.textContent = `Download läuft: ${formatBytes(loadedBytes)} / ${formatBytes(totalBytes)} (${dlPct}%)…`;
+          } else if (loadedBytes > 0) {
+            statusEl.textContent = `Download läuft: ${formatBytes(loadedBytes)} empfangen…`;
+          } else {
+            statusEl.textContent = 'Verbinde mit Server für Datei-Download…';
+          }
         } else if (phase === 'done') {
+          progressBar.style.background = 'var(--success)';
           statusEl.style.color = 'var(--success)';
-          statusEl.textContent = '✓ Backup erfolgreich heruntergeladen und auf dem Server bereinigt.';
+          pctEl.style.color = 'var(--success)';
+          const sizeNote = totalBytes > 0 ? ` (${formatBytes(totalBytes)})` : '';
+          statusEl.textContent = `✓ Backup erfolgreich heruntergeladen${sizeNote} und auf dem Server bereinigt.`;
         }
       };
 
@@ -1183,7 +1231,9 @@
           showToast('Files-Backup (.zip) abgeschlossen.', 'success');
         }
       } catch (err) {
+        progressBar.style.background = 'var(--danger)';
         statusEl.style.color = 'var(--danger)';
+        pctEl.style.color = 'var(--danger)';
         statusEl.textContent = `Fehler: ${err.message}`;
         showToast(`Backup fehlgeschlagen: ${err.message}`, 'error');
       } finally {
