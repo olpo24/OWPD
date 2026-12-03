@@ -3,10 +3,10 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.1-beta
+ * Version: 0.6.2-beta
  */
 
-importScripts('/js/license.js');
+importScripts('/js/license.js', '/js/security.js');
 
 const BADGE_STYLE = 'dot';
 
@@ -96,6 +96,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'SCAN_SITE_SECURITY') {
+    scanSingleSiteSecurityById(message.siteId, Boolean(message.forceRefresh))
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
   if (message.type === 'OPEN_DASHBOARD') {
     openOrFocusDashboard(message.siteId || null).then(() => sendResponse({ ok: true }));
     return true;
@@ -121,6 +128,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 });
+
+function hasProAccess() {
+  return Boolean(self.OWPDLicense && typeof self.OWPDLicense.hasPro === 'function' && self.OWPDLicense.hasPro());
+}
 
 /**
  * 1-Click Admin Login (in Free, Pro und Ultimate verfügbar).
@@ -220,6 +231,30 @@ async function evaluateSiteNotifications(previousSite, updatedSite, prefs) {
       priority: 1,
     });
   }
+
+  // Pro/Ultimate Security-Alert bei neu entdeckten Sicherheitslücken
+  if (hasProAccess() && updatedSite.security && updatedSite.security.counts) {
+    const prevVulns = previousSite.security?.counts?.total || 0;
+    const nextVulns = updatedSite.security.counts.total || 0;
+
+    if (nextVulns > 0 && nextVulns > prevVulns) {
+      const notifId = `owpd-vuln-${updatedSite.id}-${Date.now()}`;
+      notificationSiteMap.set(notifId, updatedSite.id);
+
+      const bodyText =
+        nextVulns === 1
+          ? msg('notifVulnBodySingle', [updatedSite.name])
+          : msg('notifVulnBodyPlural', [updatedSite.name, String(nextVulns)]);
+
+      chrome.notifications.create(notifId, {
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+        title: msg('notifVulnTitle', [updatedSite.name]),
+        message: bodyText,
+        priority: 2,
+      });
+    }
+  }
 }
 
 async function fetchSiteStatus(site) {
@@ -252,7 +287,7 @@ async function fetchSiteStatus(site) {
     const data = await response.json();
 
     if (hasAuth) {
-      return {
+      const nextSite = {
         ...site,
         status: 'online',
         httpCode: 200,
@@ -263,14 +298,26 @@ async function fetchSiteStatus(site) {
         newWpVersion: data.new_wp_version || '',
         pluginsCount: Number(data.plugins_count || 0),
         pluginsUpdates: Array.isArray(data.plugins_updates) ? data.plugins_updates : [],
+        installedPlugins: Array.isArray(data.installed_plugins) ? data.installed_plugins : [],
         themesCount: Number(data.themes_count || 0),
         themesUpdates: Array.isArray(data.themes_updates) ? data.themes_updates : [],
+        installedThemes: Array.isArray(data.installed_themes) ? data.installed_themes : [],
         translationsCount: Number(data.translations_count || 0),
         translationsUpdates: Array.isArray(data.translations_updates) ? data.translations_updates : [],
         bricksActive: Boolean(data.bricks_active),
         bricksVersion: data.bricks_version || '',
         lastChecked: Date.now(),
       };
+
+      // Automatischer WPVulnerability-Scan für Pro & Ultimate
+      if (hasProAccess() && self.OWPDSecurity) {
+        const securityResult = await self.OWPDSecurity.scanSite(nextSite, { forceRefresh: false });
+        if (securityResult) {
+          nextSite.security = securityResult;
+        }
+      }
+
+      return nextSite;
     }
 
     return {
@@ -290,7 +337,37 @@ async function fetchSiteStatus(site) {
   }
 }
 
+async function scanSingleSiteSecurityById(siteId, forceRefresh = true) {
+  if (self.OWPDLicense) {
+    await self.OWPDLicense.init();
+  }
+  if (!hasProAccess()) {
+    return { ok: false, error: 'PRO_REQUIRED' };
+  }
+
+  const { sites = [], accentColor } = await chrome.storage.local.get(['sites', 'accentColor']);
+  const idx = sites.findIndex((s) => s.id === siteId);
+  if (idx === -1) return { ok: false, error: 'SITE_NOT_FOUND' };
+
+  const targetSite = { ...sites[idx] };
+  if (!targetSite.companionActive) {
+    return { ok: false, error: 'COMPANION_REQUIRED' };
+  }
+
+  const securityResult = await self.OWPDSecurity.scanSite(targetSite, { forceRefresh });
+  targetSite.security = securityResult;
+  sites[idx] = targetSite;
+
+  await chrome.storage.local.set({ sites });
+  await updateExtensionBadge(sites, accentColor);
+  return { ok: true, site: targetSite };
+}
+
 async function checkSingleSiteById(siteId) {
+  if (self.OWPDLicense) {
+    await self.OWPDLicense.init();
+  }
+
   const {
     sites = [],
     accentColor,
@@ -312,6 +389,10 @@ async function checkSingleSiteById(siteId) {
 }
 
 async function checkAllStoredSites() {
+  if (self.OWPDLicense) {
+    await self.OWPDLicense.init();
+  }
+
   const {
     sites = [],
     accentColor,
@@ -335,15 +416,19 @@ async function checkAllStoredSites() {
 async function updateExtensionBadge(sites, accentColor = 'carbon-orange') {
   let totalUpdates = 0;
   let offlineCount = 0;
+  let criticalOrHighVulns = 0;
 
   for (const s of sites) {
     if (isSiteOfflineOrError(s)) {
       offlineCount++;
     }
     totalUpdates += getSiteUpdateCount(s);
+    if (s.security && s.security.counts) {
+      criticalOrHighVulns += (s.security.counts.critical || 0) + (s.security.counts.high || 0);
+    }
   }
 
-  if (offlineCount > 0) {
+  if (offlineCount > 0 || criticalOrHighVulns > 0) {
     await chrome.action.setBadgeText({ text: BADGE_STYLE === 'dot' ? '•' : '!' });
     await chrome.action.setBadgeBackgroundColor({ color: '#d12a2a' });
     await chrome.action.setBadgeTextColor({ color: '#ffffff' });
