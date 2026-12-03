@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OWPD Companion
  * Description: Lightweight modular REST API companion for Olpo's WordPressDock (OWPD) browser extension.
- * Version: 0.6.1-beta
+ * Version: 0.6.2-beta
  * Author: Ole Poetter
  * Author URI: https://olpo.de
  */
@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OWPD_VERSION', '0.6.1-beta' );
+define( 'OWPD_VERSION', '0.6.2-beta' );
 define( 'OWPD_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
 // Module laden

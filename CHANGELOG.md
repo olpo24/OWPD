@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.2-beta] - 2026-12-03
+
+- Improved: Update messages.json for version 0.6.2-beta
+- Improved: Update German localization for version 0.6.2-beta
+- Improved: Bump version to 0.6.2-beta and update security badge
+- Improved: Update dashboard.js
+- Improved: Update version number in sidepanel.html
+- Improved: Update dashboard.html by removing comments and modifying text
+- Improved: Update version to 0.6.2-beta and add styles
+- Improved: Enhance security scanning and update version to 0.6.2-beta
+- Improved: Add security.js for WordPress vulnerability scanning
+- Improved: Enhance status module to include installed components
+
 ## [0.6.1-beta] - 2026-12-03
 
 - Improved: Refactor login button hover styles with !important

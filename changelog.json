@@ -1,5 +1,26 @@
 [
   {
+    "version": "0.6.2-beta",
+    "date": "2026-12-03",
+    "prerelease": true,
+    "changes": {
+      "added": [],
+      "improved": [
+        "Update messages.json for version 0.6.2-beta",
+        "Update German localization for version 0.6.2-beta",
+        "Bump version to 0.6.2-beta and update security badge",
+        "Update dashboard.js",
+        "Update version number in sidepanel.html",
+        "Update dashboard.html by removing comments and modifying text",
+        "Update version to 0.6.2-beta and add styles",
+        "Enhance security scanning and update version to 0.6.2-beta",
+        "Add security.js for WordPress vulnerability scanning",
+        "Enhance status module to include installed components"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "0.6.1-beta",
     "date": "2026-12-03",
     "prerelease": true,
