@@ -1,7 +1,7 @@
 /**
  * OWPD - Olpo's WordPressDock
  * Description: Lightweight multi-site dashboard and companion for WordPress.
- * Version: 0.6.3-beta
+ * Version: 0.6.4-beta
  * Author: Ole Poetter
  * Author URI: https://olpo.de
  */
@@ -38,6 +38,16 @@
   --warning-soft: rgba(217, 138, 0, 0.12);
   --danger: #d12a2a;
   --danger-soft: rgba(209, 42, 42, 0.09);
+
+  /* Syntax Highlighting (Light) */
+  --tok-comment: #8e8e98;
+  --tok-keyword: #c43d14;
+  --tok-string: #138a4b;
+  --tok-number: #b45309;
+  --tok-function: #1d4ed8;
+  --tok-variable: #7c3aed;
+  --tok-property: #0f766e;
+  --tok-tag: #be123c;
 
   --shadow-sm: none;
   --shadow-md: none;
@@ -84,6 +94,16 @@
   --warning-soft: rgba(245, 184, 61, 0.11);
   --danger: #ff5c6c;
   --danger-soft: rgba(255, 92, 108, 0.11);
+
+  /* Syntax Highlighting (Dark) */
+  --tok-comment: #686873;
+  --tok-keyword: #ff7a52;
+  --tok-string: #3ddc97;
+  --tok-number: #f5b83d;
+  --tok-function: #60a5fa;
+  --tok-variable: #c084fc;
+  --tok-property: #2dd4bf;
+  --tok-tag: #fb7185;
 
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.7);
   --backdrop: rgba(0, 0, 0, 0.72);
@@ -1050,27 +1070,98 @@ body {
   overflow: hidden;
 }
 
-.owpd-fm-textarea {
+.owpd-fm-stage {
+  position: relative;
   flex: 1;
+  min-width: 0;
+  background: var(--bg-input);
+  overflow: hidden;
+}
+
+.owpd-fm-highlight,
+.owpd-fm-textarea {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
   margin: 0;
   padding: 1rem 1.2rem;
   border: none;
-  outline: none;
-  resize: none;
   font-family: var(--font-mono);
   font-size: 1.2rem;
   line-height: 1.55;
+  letter-spacing: normal;
   tab-size: 2;
   white-space: pre;
   overflow: auto;
+  box-sizing: border-box;
+}
+
+.owpd-fm-highlight {
+  pointer-events: none;
   color: var(--text-main);
-  background: var(--bg-input);
+  background: transparent;
+  z-index: 1;
+}
+
+.owpd-fm-highlight code {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.owpd-fm-textarea {
+  z-index: 2;
+  outline: none;
+  resize: none;
+  color: transparent;
+  caret-color: var(--text-main);
+  background: transparent;
+}
+
+.owpd-fm-textarea::selection {
+  background: var(--primary-soft);
 }
 
 .owpd-fm-textarea:disabled {
   opacity: 0.65;
   cursor: default;
+}
+
+/* Syntax Highlighting Tokens */
+.owpd-tok-comment {
+  color: var(--tok-comment);
+  font-style: italic;
+}
+
+.owpd-tok-keyword {
+  color: var(--tok-keyword);
+  font-weight: 600;
+}
+
+.owpd-tok-string {
+  color: var(--tok-string);
+}
+
+.owpd-tok-number {
+  color: var(--tok-number);
+}
+
+.owpd-tok-function {
+  color: var(--tok-function);
+}
+
+.owpd-tok-variable {
+  color: var(--tok-variable);
+}
+
+.owpd-tok-property {
+  color: var(--tok-property);
+}
+
+.owpd-tok-tag {
+  color: var(--tok-tag);
+  font-weight: 600;
 }
 
 /* --- Notification Toggle Rows --- */
