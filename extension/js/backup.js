@@ -8,6 +8,9 @@
 (function (global) {
   'use strict';
 
+  const DOWNLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB pro HTTP Range Request
+  const MAX_CHUNK_RETRIES = 3;
+
   function buildAuthHeaders(site, isJson = true) {
     const token = btoa(`${site.username}:${site.appPassword}`);
     const headers = {
@@ -39,75 +42,140 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function fetchRangeChunkWithRetry(dlUrl, baseHeaders, start, end) {
+    let lastError = null;
+    for (let attempt = 1; attempt <= MAX_CHUNK_RETRIES; attempt++) {
+      try {
+        const res = await fetch(dlUrl, {
+          method: 'GET',
+          headers: {
+            ...baseHeaders,
+            Range: `bytes=${start}-${end}`
+          },
+          cache: 'no-store'
+        });
+
+        if (!res.ok && res.status !== 206) {
+          let detail = '';
+          try {
+            const errJson = await res.json();
+            if (errJson && errJson.message) detail = ` – ${errJson.message}`;
+          } catch (_) {
+            // ignorieren
+          }
+          throw new Error(`Download failed (HTTP ${res.status}${detail})`);
+        }
+
+        const buf = await res.arrayBuffer();
+        return {
+          buffer: buf,
+          contentType: res.headers.get('Content-Type') || 'application/octet-stream'
+        };
+      } catch (err) {
+        lastError = err;
+        if (attempt < MAX_CHUNK_RETRIES) {
+          await sleep(600 * attempt);
+        }
+      }
+    }
+    throw lastError || new Error('Chunk download failed');
+  }
+
+  async function cleanupRemoteBackup(site, filename) {
+    try {
+      const cleanUrl = site.url.replace(/\/$/, '');
+      await fetch(`${cleanUrl}/wp-json/owpd/v1/backup/cleanup`, {
+        method: 'POST',
+        headers: buildAuthHeaders(site, true),
+        body: JSON.stringify({ file: filename })
+      });
+    } catch (_) {
+      // Fallback: Server löscht Datei spätestens nach 30 Min. per GC
+    }
   }
 
   async function downloadBackupFile(site, filename, expectedSize, onProgress) {
+    const totalBytes = Number(expectedSize) || 0;
+
     if (typeof onProgress === 'function') {
       onProgress({
         phase: 'downloading',
         percent: 90,
         loadedBytes: 0,
-        totalBytes: expectedSize || 0
+        totalBytes
       });
     }
 
     const cleanUrl = site.url.replace(/\/$/, '');
     const dlUrl = `${cleanUrl}/wp-json/owpd/v1/backup/download?file=${encodeURIComponent(filename)}`;
+    const baseHeaders = buildAuthHeaders(site, false);
 
+    // Wenn die Dateigröße bekannt ist: stabiler 4-MB-Range-Download mit Retry
+    if (totalBytes > 0) {
+      const parts = [];
+      let offset = 0;
+      let mimeType = filename.endsWith('.zip') ? 'application/zip' : 'application/gzip';
+
+      while (offset < totalBytes) {
+        const end = Math.min(offset + DOWNLOAD_CHUNK_BYTES - 1, totalBytes - 1);
+        const { buffer, contentType } = await fetchRangeChunkWithRetry(dlUrl, baseHeaders, offset, end);
+        parts.push(buffer);
+        if (contentType) mimeType = contentType;
+
+        offset += buffer.byteLength;
+
+        if (typeof onProgress === 'function') {
+          const dlRatio = Math.min(1, offset / totalBytes);
+          const overallPct = Math.min(99, Math.round(90 + dlRatio * 9));
+          onProgress({
+            phase: 'downloading',
+            percent: overallPct,
+            loadedBytes: offset,
+            totalBytes
+          });
+        }
+
+        if (buffer.byteLength === 0) {
+          break;
+        }
+      }
+
+      const blob = new Blob(parts, { type: mimeType });
+      triggerBrowserDownload(blob, filename);
+      await cleanupRemoteBackup(site, filename);
+
+      if (typeof onProgress === 'function') {
+        onProgress({
+          phase: 'done',
+          percent: 100,
+          loadedBytes: blob.size,
+          totalBytes: blob.size
+        });
+      }
+      return;
+    }
+
+    // Fallback falls totalBytes unbekannt (0)
     const res = await fetch(dlUrl, {
       method: 'GET',
-      headers: buildAuthHeaders(site, false),
+      headers: baseHeaders,
       cache: 'no-store'
     });
 
     if (!res.ok) {
-      let detail = '';
-      try {
-        const errJson = await res.json();
-        if (errJson && errJson.message) detail = ` – ${errJson.message}`;
-      } catch (_) {
-        // Ignorieren falls kein JSON
-      }
-      throw new Error(`Download failed (HTTP ${res.status}${detail})`);
+      throw new Error(`Download failed (HTTP ${res.status})`);
     }
 
-    const contentLengthHeader = res.headers.get('Content-Length') || res.headers.get('X-OWPD-File-Size');
-    const totalBytes = contentLengthHeader ? parseInt(contentLengthHeader, 10) : (expectedSize || 0);
-
-    let blob;
-    if (res.body && typeof res.body.getReader === 'function') {
-      const reader = res.body.getReader();
-      const chunks = [];
-      let loadedBytes = 0;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          loadedBytes += value.byteLength;
-
-          if (typeof onProgress === 'function') {
-            const dlRatio = totalBytes > 0 ? Math.min(1, loadedBytes / totalBytes) : 0.5;
-            const overallPct = Math.min(99, Math.round(90 + dlRatio * 9));
-            onProgress({
-              phase: 'downloading',
-              percent: overallPct,
-              loadedBytes,
-              totalBytes
-            });
-          }
-        }
-      }
-
-      const mimeType = res.headers.get('Content-Type') || 'application/octet-stream';
-      blob = new Blob(chunks, { type: mimeType });
-    } else {
-      blob = await res.blob();
-    }
-
+    const blob = await res.blob();
     triggerBrowserDownload(blob, filename);
+    await cleanupRemoteBackup(site, filename);
 
     if (typeof onProgress === 'function') {
       onProgress({
@@ -216,7 +284,7 @@
         }
       }
 
-      // Schritt 3: Stream-Download mit Fortschritt & Cleanup auf Server
+      // Schritt 3: Resumable 4-MB-Range-Download mit Retry & Cleanup auf Server
       await downloadBackupFile(site, finalFile, finalSize, onProgress);
       return { file: finalFile, size: finalSize, total };
     }
