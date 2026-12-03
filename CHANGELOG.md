@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.6.1-beta] - 2026-12-03
+
+- Improved: Refactor login button hover styles with !important
+- Improved: Refactor 1-Click Login Hover styles for consistency
+- Improved: Implement hover styles for login button accents
+- Improved: Add styles for Unified Master Card component
+- Improved: Fix version number and update class names
+- Improved: Update dashboard.js
+- Improved: Refactor status badge rendering in dashboard.js
+- Improved: Refactor site modal to site detail view
+- Improved: Update dashboard.js
+- Improved: Update dashboard.js
+- Improved: Refactor modal styles to detail panel styles
+- Improved: Bump version to 0.6.3-beta and update site view
+- Improved: Update dashboard.html
+- Improved: Add WP-Admin link and update button logic
+- Improved: Remove update and bricks buttons from side panel
+- Improved: Remove bricks button from dashboard
+- Improved: Remove bricks button from site cards
+- Improved: Update version to 0.6.2-beta and enhance site details
+- Improved: Update version to 0.6.2-beta and refactor code
+- Improved: Update style.css
+
 ## [0.6.0-beta] - 2026-12-02
 
 - Improved: Update dashboard.js

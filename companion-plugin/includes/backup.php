@@ -1,7 +1,7 @@
 <?php
 /**
  * OWPD Companion - Database & Chunked Files Backup Module
- * Version: 0.6.0-beta
+ * Version: 0.6.1-beta
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

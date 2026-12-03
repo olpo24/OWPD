@@ -1,5 +1,36 @@
 [
   {
+    "version": "0.6.1-beta",
+    "date": "2026-12-03",
+    "prerelease": true,
+    "changes": {
+      "added": [],
+      "improved": [
+        "Refactor login button hover styles with !important",
+        "Refactor 1-Click Login Hover styles for consistency",
+        "Implement hover styles for login button accents",
+        "Add styles for Unified Master Card component",
+        "Fix version number and update class names",
+        "Update dashboard.js",
+        "Refactor status badge rendering in dashboard.js",
+        "Refactor site modal to site detail view",
+        "Update dashboard.js",
+        "Update dashboard.js",
+        "Refactor modal styles to detail panel styles",
+        "Bump version to 0.6.3-beta and update site view",
+        "Update dashboard.html",
+        "Add WP-Admin link and update button logic",
+        "Remove update and bricks buttons from side panel",
+        "Remove bricks button from dashboard",
+        "Remove bricks button from site cards",
+        "Update version to 0.6.2-beta and enhance site details",
+        "Update version to 0.6.2-beta and refactor code",
+        "Update style.css"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "0.6.0-beta",
     "date": "2026-12-02",
     "prerelease": true,

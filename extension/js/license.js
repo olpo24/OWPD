@@ -7,7 +7,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.0-beta
+ * Version: 0.6.1-beta
  */
 
 (() => {
