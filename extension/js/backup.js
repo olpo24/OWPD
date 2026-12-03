@@ -21,6 +21,16 @@
     return headers;
   }
 
+  async function parseJsonResponse(res, contextLabel) {
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      const snippet = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+      throw new Error(`${contextLabel} (HTTP ${res.status}): Server lieferte kein JSON${snippet ? ` – ${snippet}` : ''}`);
+    }
+  }
+
   function triggerBrowserDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -131,7 +141,7 @@
         headers: buildAuthHeaders(site, true)
       });
 
-      const data = await res.json();
+      const data = await parseJsonResponse(res, 'DB Backup failed');
       if (!res.ok || !data.ok || !data.file) {
         throw new Error(data.message || `DB Backup failed (HTTP ${res.status})`);
       }
@@ -163,7 +173,7 @@
         method: 'POST',
         headers
       });
-      const initData = await initRes.json();
+      const initData = await parseJsonResponse(initRes, 'Files init failed');
       if (!initRes.ok || !initData.ok || !initData.jobId) {
         throw new Error(initData.message || `Files init failed (HTTP ${initRes.status})`);
       }
@@ -182,7 +192,7 @@
           headers,
           body: JSON.stringify({ jobId })
         });
-        const stepData = await stepRes.json();
+        const stepData = await parseJsonResponse(stepRes, 'Files step failed');
         if (!stepRes.ok || !stepData.ok) {
           throw new Error(stepData.message || `Files step failed (HTTP ${stepRes.status})`);
         }
