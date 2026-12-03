@@ -5,6 +5,7 @@
  * Author:  Ole Poetter
  * Version: 0.6.2-beta
  */
+
 (() => {
   'use strict';
 
@@ -111,7 +112,7 @@
     pill.className = 'owpd-btn owpd-btn--sm';
     pill.style.cssText =
       'display:none;align-items:center;gap:0.6rem;max-width:30rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;';
-    pill.title = 'Klicken, um zur Site-Detailansicht zu wechseln';
+    pill.title = t('backupTopbarPillTitle', 'Click to open site details');
 
     pill.addEventListener('click', () => {
       const targetId = pill.dataset.siteId;
@@ -164,11 +165,19 @@
     } else if (primary.status === 'done') {
       pill.style.borderColor = 'var(--success, #16a34a)';
       pill.style.color = 'var(--success, #16a34a)';
-      pill.innerHTML = `<span>✓ Backup (${typeLabel}) fertig: <strong>${escapeHtml(primary.siteName)}</strong></span>`;
+      pill.textContent = t(
+        'backupTopbarDone',
+        '✓ Backup ($1) finished: $2',
+        [typeLabel, primary.siteName]
+      );
     } else {
       pill.style.borderColor = 'var(--danger, #dc2626)';
       pill.style.color = 'var(--danger, #dc2626)';
-      pill.innerHTML = `<span>✕ Backup (${typeLabel}) fehlgeschlagen: <strong>${escapeHtml(primary.siteName)}</strong></span>`;
+      pill.textContent = t(
+        'backupTopbarError',
+        '✕ Backup ($1) failed: $2',
+        [typeLabel, primary.siteName]
+      );
     }
   }
 
@@ -725,8 +734,15 @@
       deleteBtn.addEventListener('click', async () => {
         const id = document.getElementById('field-id').value;
         if (!id) return;
-        if (window.OWPDBackup && typeof window.OWPDBackup.isSiteRunning === 'function' && window.OWPDBackup.isSiteRunning(id)) {
-          showToast('Für diese Site läuft gerade noch ein Backup.', 'error');
+        if (
+          window.OWPDBackup &&
+          typeof window.OWPDBackup.isSiteRunning === 'function' &&
+          window.OWPDBackup.isSiteRunning(id)
+        ) {
+          showToast(
+            t('backupCannotDeleteRunning', 'A backup is currently running for this site.'),
+            'error'
+          );
           return;
         }
         if (!confirm(t('confirmDelete', 'Really delete this installation?'))) return;
@@ -1204,7 +1220,7 @@
     backupWrapper.innerHTML = `
       <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface-alt);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
-          <strong style="font-size: 1.35rem;">Backups</strong>
+          <strong style="font-size: 1.35rem;">${escapeHtml(t('backupSectionTitle', 'Backups'))}</strong>
           ${proBadgeHtml}
         </div>
 
@@ -1215,7 +1231,7 @@
             class="owpd-btn owpd-btn--sm ${isPro ? '' : 'is-locked'}"
             ${isPro && !hasAuth ? 'disabled' : ''}
           >
-            ▤ Database (.sql.gz)
+            ▤ ${escapeHtml(t('backupDbBtn', 'Database (.sql.gz)'))}
           </button>
 
           <button
@@ -1224,14 +1240,14 @@
             class="owpd-btn owpd-btn--sm ${isPro ? '' : 'is-locked'}"
             ${isPro && !hasAuth ? 'disabled' : ''}
           >
-            ◫ Files (.zip)
+            ◫ ${escapeHtml(t('backupFilesBtn', 'Files (.zip)'))}
           </button>
         </div>
 
         ${
           !hasAuth
             ? `<div style="margin-top: 0.7rem; font-size: 1.2rem; color: var(--text-muted);">
-                 Hinterlege WP-Benutzername &amp; Application Password, um Backups zu starten.
+                 ${escapeHtml(t('backupAuthHint', 'Enter WP Username & Application Password to start backups.'))}
                </div>`
             : ''
         }
@@ -1264,11 +1280,17 @@
     const setButtonsDisabled = (disabled, activeType = null) => {
       if (btnDb) {
         btnDb.disabled = disabled || (isPro && !hasAuth);
-        btnDb.innerHTML = disabled && activeType === 'db' ? '◷ Database läuft…' : origDbText;
+        btnDb.innerHTML =
+          disabled && activeType === 'db'
+            ? `◷ ${escapeHtml(t('backupDbRunningBtn', 'Database running…'))}`
+            : origDbText;
       }
       if (btnFiles) {
         btnFiles.disabled = disabled || (isPro && !hasAuth);
-        btnFiles.innerHTML = disabled && activeType === 'files' ? '◷ Files läuft…' : origFilesText;
+        btnFiles.innerHTML =
+          disabled && activeType === 'files'
+            ? `◷ ${escapeHtml(t('backupFilesRunningBtn', 'Files running…'))}`
+            : origFilesText;
       }
     };
 
@@ -1282,7 +1304,9 @@
         progressBar.style.background = 'var(--danger)';
         statusEl.style.color = 'var(--danger)';
         pctEl.style.color = 'var(--danger)';
-        statusEl.textContent = `Fehler: ${error || 'Backup fehlgeschlagen'}`;
+        statusEl.textContent = t('backupPhaseError', 'Error: $1', [
+          error || t('backupFailedToast', 'Backup failed', ['']),
+        ]);
         return;
       }
 
@@ -1291,23 +1315,53 @@
       pctEl.style.color = phase === 'done' ? 'var(--success)' : 'var(--text-main)';
 
       if (phase === 'dumping') {
-        statusEl.textContent = 'Datenbank wird auf dem Server exportiert & komprimiert…';
+        statusEl.textContent = t(
+          'backupPhaseDumping',
+          'Exporting & compressing database on server…'
+        );
       } else if (phase === 'scanning') {
-        statusEl.textContent = 'Dateiliste unter wp-content wird erfasst…';
+        statusEl.textContent = t(
+          'backupPhaseScanning',
+          'Collecting file list under wp-content…'
+        );
       } else if (phase === 'archiving') {
-        statusEl.textContent = `ZIP wird gepackt: ${processed} / ${total} Dateien…`;
+        statusEl.textContent = t(
+          'backupPhaseArchiving',
+          'Packing ZIP archive: $1 / $2 files…',
+          [processed, total]
+        );
       } else if (phase === 'downloading') {
         if (totalBytes > 0) {
           const dlPct = Math.min(100, Math.round((loadedBytes / totalBytes) * 100));
-          statusEl.textContent = `Download läuft: ${formatBytes(loadedBytes)} / ${formatBytes(totalBytes)} (${dlPct}%)…`;
+          statusEl.textContent = t(
+            'backupPhaseDownloadingPct',
+            'Downloading: $1 / $2 ($3%)…',
+            [formatBytes(loadedBytes), formatBytes(totalBytes), dlPct]
+          );
         } else if (loadedBytes > 0) {
-          statusEl.textContent = `Download läuft: ${formatBytes(loadedBytes)} empfangen…`;
+          statusEl.textContent = t(
+            'backupPhaseDownloadingBytes',
+            'Downloading: $1 received…',
+            [formatBytes(loadedBytes)]
+          );
         } else {
-          statusEl.textContent = 'Verbinde mit Server für Datei-Download…';
+          statusEl.textContent = t(
+            'backupPhaseConnecting',
+            'Connecting to server for file download…'
+          );
         }
       } else if (phase === 'done') {
-        const sizeNote = totalBytes > 0 ? ` (${formatBytes(totalBytes)})` : '';
-        statusEl.textContent = `✓ Backup erfolgreich heruntergeladen${sizeNote} und auf dem Server bereinigt.`;
+        statusEl.textContent =
+          totalBytes > 0
+            ? t(
+                'backupPhaseDoneSize',
+                '✓ Backup downloaded successfully ($1) and cleaned up on server.',
+                [formatBytes(totalBytes)]
+              )
+            : t(
+                'backupPhaseDone',
+                '✓ Backup downloaded successfully and cleaned up on server.'
+              );
       }
     };
 
@@ -1345,7 +1399,10 @@
       }
 
       if (!window.OWPDBackup) {
-        showToast('Backup-Modul (js/backup.js) wurde nicht geladen.', 'error');
+        showToast(
+          t('backupModuleMissing', 'Backup module (js/backup.js) could not be loaded.'),
+          'error'
+        );
         return;
       }
 
@@ -1357,20 +1414,31 @@
       pctEl.style.color = 'var(--text-main)';
       pctEl.textContent = type === 'db' ? '25%' : '5%';
       statusEl.textContent =
-        type === 'db' ? 'Erstelle Datenbank-Dump (.sql.gz) auf dem Server…' : 'Scanne Dateisystem unter wp-content…';
+        type === 'db'
+          ? t('backupStartDb', 'Creating database dump (.sql.gz) on server…')
+          : t('backupStartFiles', 'Scanning filesystem under wp-content…');
 
       try {
         if (type === 'db') {
           await window.OWPDBackup.runDatabaseBackup(site, renderProgressState);
-          showToast('Database-Backup (.sql.gz) abgeschlossen.', 'success');
+          showToast(
+            t('backupDbSuccessToast', 'Database backup (.sql.gz) completed.'),
+            'success'
+          );
         } else {
           await window.OWPDBackup.runFilesBackup(site, renderProgressState);
-          showToast('Files-Backup (.zip) abgeschlossen.', 'success');
+          showToast(
+            t('backupFilesSuccessToast', 'Files backup (.zip) completed.'),
+            'success'
+          );
         }
       } catch (err) {
         if (err.message !== 'BACKUP_ALREADY_RUNNING') {
           renderProgressState({ phase: 'error', percent: 0, error: err.message });
-          showToast(`Backup fehlgeschlagen: ${err.message}`, 'error');
+          showToast(
+            t('backupFailedToast', 'Backup failed: $1', [err.message]),
+            'error'
+          );
         }
       } finally {
         setButtonsDisabled(false);
