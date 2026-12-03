@@ -32,11 +32,28 @@ add_action( 'rest_api_init', function () {
 		'callback'            => 'owpd_rest_backup_download',
 		'permission_callback' => 'owpd_check_admin_permission',
 	) );
+
+	register_rest_route( 'owpd/v1', '/backup/cleanup', array(
+		'methods'             => 'POST',
+		'callback'            => 'owpd_rest_backup_cleanup',
+		'permission_callback' => 'owpd_check_admin_permission',
+	) );
+} );
+
+/**
+ * Download-Header für Cross-Origin-Requests der Browser-Extension freigeben.
+ */
+add_filter( 'rest_exposed_cors_headers', function ( $expose_headers ) {
+	$expose_headers[] = 'Content-Length';
+	$expose_headers[] = 'Content-Range';
+	$expose_headers[] = 'Accept-Ranges';
+	$expose_headers[] = 'X-OWPD-File-Size';
+	return array_values( array_unique( $expose_headers ) );
 } );
 
 /**
  * Registriert einen Shutdown-Handler für OWPD-Backup-Requests, damit auch Fatal Errors
- * (z. B. Memory Limit) als lesbares JSON statt einer leeren 500-HTML-Seite zurückkommen.
+ * als lesbares JSON statt einer leeren 500-HTML-Seite zurückkommen.
  */
 function owpd_backup_register_fatal_guard() {
 	static $registered = false;
@@ -250,7 +267,6 @@ function owpd_rest_backup_files_init( WP_REST_Request $request ) {
 	$abspath    = wp_normalize_path( ABSPATH );
 	$wp_content = wp_normalize_path( WP_CONTENT_DIR );
 
-	// wp-config.php sichern (im ABSPATH oder eine Ebene darüber)
 	if ( is_file( $abspath . 'wp-config.php' ) && is_readable( $abspath . 'wp-config.php' ) ) {
 		fwrite( $list_fp, "wp-config.php\t" . $abspath . "wp-config.php\n" );
 		$total++;
@@ -262,7 +278,6 @@ function owpd_rest_backup_files_init( WP_REST_Request $request ) {
 		}
 	}
 
-	// Ordnernamen, die bereits beim Traversieren übersprungen werden
 	$excluded_dir_names = array(
 		'owpd-backups',
 		'cache',
@@ -385,8 +400,8 @@ function owpd_rest_backup_files_step( WP_REST_Request $request ) {
 			), 500 );
 		}
 
-		$zip   = new ZipArchive();
-		$flags = ( (int) $job['processed'] === 0 ) ? ( ZipArchive::CREATE | ZipArchive::OVERWRITE ) : ZipArchive::CREATE;
+		$zip      = new ZipArchive();
+		$flags    = ( (int) $job['processed'] === 0 ) ? ( ZipArchive::CREATE | ZipArchive::OVERWRITE ) : ZipArchive::CREATE;
 		$open_res = $zip->open( $job['zipPath'], $flags );
 		if ( $open_res !== true ) {
 			return new WP_REST_Response( array(
@@ -395,19 +410,18 @@ function owpd_rest_backup_files_step( WP_REST_Request $request ) {
 			), 500 );
 		}
 
-		// Bereits komprimierte Formate ohne CPU-Overhead speichern (CM_STORE)
 		$no_compress_exts = array(
 			'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif',
 			'mp4', 'webm', 'mov', 'mp3', 'ogg', 'wav',
 			'zip', 'gz', 'tar', '7z', 'rar', 'pdf', 'woff', 'woff2',
 		);
 
-		$start_time   = microtime( true );
-		$time_budget  = 3.5;              // Schnelle Rückmeldung, damit close() genug Zeit hat
-		$max_batch    = 250;              // Max. 250 offene File-Handles gleichzeitig bis close()
-		$max_bytes    = 25 * 1024 * 1024; // Max. 25 MB Daten pro close()-Zyklus
-		$count_batch  = 0;
-		$bytes_batch  = 0;
+		$start_time  = microtime( true );
+		$time_budget = 3.5;
+		$max_batch   = 250;
+		$max_bytes   = 25 * 1024 * 1024;
+		$count_batch = 0;
+		$bytes_batch = 0;
 
 		$total     = (int) $job['total'];
 		$processed = (int) $job['processed'];
@@ -491,7 +505,7 @@ function owpd_rest_backup_files_step( WP_REST_Request $request ) {
 }
 
 /**
- * 4) Sicheres Streaming des Backup-Archivs + anschließendes Cleanup auf dem Server
+ * 4) Sicheres Streaming des Backup-Archivs (inkl. HTTP Range Support für Chunked Downloads)
  */
 function owpd_rest_backup_download( WP_REST_Request $request ) {
 	owpd_backup_register_fatal_guard();
@@ -499,7 +513,6 @@ function owpd_rest_backup_download( WP_REST_Request $request ) {
 	$raw_file = (string) $request->get_param( 'file' );
 	$filename = basename( $raw_file );
 
-	// Striktes Whitelist-Pattern: nur owpd-db-...sql.gz oder owpd-files-...zip
 	if ( ! preg_match( '/^owpd-(db|files)-[a-zA-Z0-9_.-]+\.(sql\.gz|zip)$/', $filename ) ) {
 		return new WP_REST_Response( array(
 			'ok'      => false,
@@ -517,33 +530,116 @@ function owpd_rest_backup_download( WP_REST_Request $request ) {
 		), 404 );
 	}
 
-	$filesize = filesize( $filepath );
+	$filesize = (int) filesize( $filepath );
 	$mime     = ( substr( $filename, -4 ) === '.zip' ) ? 'application/zip' : 'application/gzip';
 
 	@set_time_limit( 300 );
-	@ignore_user_abort( true );
 
 	while ( ob_get_level() > 0 ) {
 		@ob_end_clean();
 	}
 
+	// CORS-Header explizit setzen, da exit() nach dem Streaming den WP-REST-Server umgeht
+	$origin = get_http_origin();
+	if ( $origin ) {
+		header( 'Access-Control-Allow-Origin: ' . $origin );
+		header( 'Access-Control-Allow-Credentials: true' );
+	} else {
+		header( 'Access-Control-Allow-Origin: *' );
+	}
+	header( 'Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, X-OWPD-File-Size' );
+	header( 'Accept-Ranges: bytes' );
 	header( 'Content-Type: ' . $mime );
 	header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
-	header( 'Content-Length: ' . $filesize );
 	header( 'X-OWPD-File-Size: ' . $filesize );
 	header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
 	header( 'Pragma: no-cache' );
 
+	$start = 0;
+	$end   = $filesize - 1;
+	$is_partial = false;
+
+	$range_header = $request->get_header( 'range' );
+	if ( empty( $range_header ) && ! empty( $_SERVER['HTTP_RANGE'] ) ) {
+		$range_header = sanitize_text_field( wp_unslash( $_SERVER['HTTP_RANGE'] ) );
+	}
+
+	if ( ! empty( $range_header ) && preg_match( '/bytes=(\d*)-(\d*)/i', $range_header, $matches ) ) {
+		$range_start = ( $matches[1] !== '' ) ? (int) $matches[1] : 0;
+		$range_end   = ( $matches[2] !== '' ) ? (int) $matches[2] : ( $filesize - 1 );
+
+		if ( $range_start > $range_end || $range_start >= $filesize ) {
+			status_header( 416 );
+			header( 'Content-Range: bytes */' . $filesize );
+			exit;
+		}
+
+		$start      = $range_start;
+		$end        = min( $range_end, $filesize - 1 );
+		$is_partial = true;
+	}
+
+	$length = ( $end - $start ) + 1;
+
+	if ( $is_partial ) {
+		status_header( 206 );
+		header( sprintf( 'Content-Range: bytes %d-%d/%d', $start, $end, $filesize ) );
+	} else {
+		status_header( 200 );
+	}
+
+	header( 'Content-Length: ' . $length );
+
 	$fp = fopen( $filepath, 'rb' );
 	if ( $fp ) {
-		while ( ! feof( $fp ) ) {
-			echo fread( $fp, 1048576 ); // 1 MB Chunks
+		if ( $start > 0 ) {
+			fseek( $fp, $start );
+		}
+
+		$remaining = $length;
+		while ( $remaining > 0 && ! feof( $fp ) ) {
+			$read_len = min( 524288, $remaining ); // 512 KB Chunks
+			$buffer   = fread( $fp, $read_len );
+			if ( $buffer === false ) {
+				break;
+			}
+			echo $buffer;
 			flush();
+			$remaining -= strlen( $buffer );
 		}
 		fclose( $fp );
 	}
 
-	// Nach vollständigem Stream-Transfer vom Server löschen
-	@unlink( $filepath );
 	exit;
+}
+
+/**
+ * 5) Explizites Cleanup nach erfolgreichem Client-Download
+ */
+function owpd_rest_backup_cleanup( WP_REST_Request $request ) {
+	$params = $request->get_json_params();
+	if ( ! is_array( $params ) ) {
+		$params = json_decode( (string) $request->get_body(), true );
+	}
+
+	$raw_file = isset( $params['file'] ) ? (string) $params['file'] : '';
+	$filename = basename( $raw_file );
+
+	if ( ! preg_match( '/^owpd-(db|files)-[a-zA-Z0-9_.-]+\.(sql\.gz|zip)$/', $filename ) ) {
+		return new WP_REST_Response( array(
+			'ok'      => false,
+			'message' => 'Invalid backup filename.',
+		), 400 );
+	}
+
+	$dir      = owpd_backup_get_dir();
+	$filepath = $dir . '/' . $filename;
+
+	if ( file_exists( $filepath ) ) {
+		@unlink( $filepath );
+	}
+
+	return new WP_REST_Response( array(
+		'ok' => true,
+	), 200 );
 }
