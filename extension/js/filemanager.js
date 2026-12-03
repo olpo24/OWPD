@@ -86,7 +86,7 @@
 
   function highlightPhp(code) {
     const regex =
-      /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*)|(&lt;\?(?:php|=)?|\?&gt;|<\?(?:php|=)?|\?>)|("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|(\$[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*)|\b(abstract|and|array|as|break|callable|case|catch|class|clone|const|continue|declare|default|die|do|echo|else|elseif|empty|enddeclare|endfor|endforeach|endif|endswitch|endwhile|eval|exit|extends|final|finally|fn|for|foreach|function|global|goto|if|implements|include|include_once|instanceof|insteadof|interface|isset|list|match|namespace|new|or|print|private|protected|public|readonly|require|require_once|return|static|switch|throw|trait|try|unset|use|var|while|xor|yield|true|false|null|TRUE|FALSE|NULL)\b|\b(\d+(?:\.\d+)?)\b|\b([a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*)(?=\s*\()/g;
+      /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*)|(<\?(?:php|=)?|\?>)|("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|(\$[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*)|\b(abstract|and|array|as|break|callable|case|catch|class|clone|const|continue|declare|default|die|do|echo|else|elseif|empty|enddeclare|endfor|endforeach|endif|endswitch|endwhile|eval|exit|extends|final|finally|fn|for|foreach|function|global|goto|if|implements|include|include_once|instanceof|insteadof|interface|isset|list|match|namespace|new|or|print|private|protected|public|readonly|require|require_once|return|static|switch|throw|trait|try|unset|use|var|while|xor|yield|true|false|null|TRUE|FALSE|NULL)\b|\b(\d+(?:\.\d+)?)\b|\b([a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*)(?=\s*\()/g;
 
     return highlightWithTokens(code, regex, (m) => {
       if (m[1]) return 'comment';
@@ -144,7 +144,7 @@
   }
 
   function highlightCode(code, lang) {
-    const normalized = String(code ?? '');
+    const normalized = String(code ?? '').replace(/\r\n/g, '\n');
     let html = '';
 
     if (lang === 'php') html = highlightPhp(normalized);
@@ -153,7 +153,6 @@
     else if (lang === 'json') html = highlightJson(normalized);
     else html = escapeHtml(normalized);
 
-    // Abschließenden Zeilenumbruch ergänzen, damit Cursor-Höhe & Scroll exakt übereinstimmen
     if (normalized.endsWith('\n')) {
       html += '\n ';
     }
@@ -198,56 +197,37 @@
   }
 
   // ---------------------------------------------------------------------------
-  // UI Renderer
+  // UI Renderer (Fullscreen Detail Tab)
   // ---------------------------------------------------------------------------
 
   function renderSection(site, helpers = {}) {
     const { isPro = false, accentColor = '#e8501f', promptUpgrade, showToast } = helpers;
 
-    const backupEl = document.getElementById('modal-backup-section');
-    const secEl = document.getElementById('modal-security-section');
-    const detailsEl = document.getElementById('modal-live-details');
-    const siteForm = document.getElementById('site-form');
-    const anchorEl = backupEl || secEl || detailsEl || siteForm;
-    if (!anchorEl) return;
-
-    let wrapper = document.getElementById('modal-filemanager-section');
-    if (!wrapper) {
-      wrapper = document.createElement('div');
-      wrapper.id = 'modal-filemanager-section';
-      if (backupEl) {
-        backupEl.insertAdjacentElement('afterend', wrapper);
-      } else if (secEl) {
-        secEl.insertAdjacentElement('afterend', wrapper);
-      } else if (detailsEl) {
-        detailsEl.insertAdjacentElement('afterend', wrapper);
-      } else {
-        siteForm.insertAdjacentElement('beforebegin', wrapper);
-      }
-    }
+    const wrapper = document.getElementById('modal-filemanager-section');
+    if (!wrapper) return;
 
     if (!site || !site.id) {
       wrapper.innerHTML = '';
-      wrapper.hidden = true;
       return;
     }
 
-    wrapper.hidden = false;
     const hasAuth = Boolean(site.username && site.appPassword);
 
     if (!isPro) {
       wrapper.innerHTML = `
-        <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface-alt);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.7rem; gap: 0.8rem;">
-            <strong style="font-size: 1.35rem;">${escapeHtml(t('fmTitle', 'File Manager & Code Editor'))}</strong>
+        <div class="owpd-detail-card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem; gap: 0.8rem;">
+            <strong style="font-size: 1.45rem;">${escapeHtml(t('fmTitle', 'File Manager & Code Editor'))}</strong>
             <span class="owpd-badge" style="background: color-mix(in srgb, var(--accent, ${accentColor}) 16%, transparent); color: var(--accent, ${accentColor}); border: 1px solid color-mix(in srgb, var(--accent, ${accentColor}) 45%, transparent); font-weight: 600;">Pro Feature</span>
           </div>
-          <p style="margin: 0 0 1rem; font-size: 1.25rem; color: var(--text-muted);">
+          <p style="margin: 0 0 1.4rem; font-size: 1.3rem; color: var(--text-muted);">
             ${escapeHtml(t('fmProTeaserDesc', 'Browse WordPress files and edit PHP, JS, CSS, or JSON directly with automatic PHP syntax checks and auto-rollback protection.'))}
           </p>
-          <button type="button" id="modal-btn-unlock-fm" class="owpd-btn owpd-btn--sm owpd-btn--primary">
-            ${escapeHtml(t('fmUnlockBtn', 'Unlock File Manager'))}
-          </button>
+          <div>
+            <button type="button" id="modal-btn-unlock-fm" class="owpd-btn owpd-btn--sm owpd-btn--primary">
+              ${escapeHtml(t('fmUnlockBtn', 'Unlock File Manager'))}
+            </button>
+          </div>
         </div>
       `;
 
@@ -264,46 +244,31 @@
       items: [],
       openFile: null,
       confirmedCriticalPaths: new Set(),
-      isExpanded: false,
     };
 
     wrapper.innerHTML = `
-      <div style="margin-bottom: 1.8rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface-alt);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.8rem;">
+      <div class="owpd-detail-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.8rem; margin-bottom: 1.2rem;">
           <div style="display: flex; align-items: center; gap: 0.8rem;">
-            <strong style="font-size: 1.35rem;">${escapeHtml(t('fmTitle', 'File Manager & Code Editor'))}</strong>
+            <strong style="font-size: 1.45rem;">${escapeHtml(t('fmTitle', 'File Manager & Code Editor'))}</strong>
             <span class="owpd-badge owpd-badge--neutral">Auto-Rollback</span>
           </div>
-          <button
-            type="button"
-            id="fm-toggle-btn"
-            class="owpd-btn owpd-btn--sm"
-            ${!hasAuth ? 'disabled' : ''}
-          >
-            ${escapeHtml(t('fmOpenBtn', 'Open File Manager'))}
-          </button>
+          <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+            <button type="button" class="owpd-btn owpd-btn--sm" data-fm-root="" ${!hasAuth ? 'disabled' : ''}>/</button>
+            <button type="button" class="owpd-btn owpd-btn--sm" data-fm-root="wp-content" ${!hasAuth ? 'disabled' : ''}>wp-content</button>
+            <button type="button" class="owpd-btn owpd-btn--sm" data-fm-root="wp-content/themes" ${!hasAuth ? 'disabled' : ''}>themes</button>
+            <button type="button" class="owpd-btn owpd-btn--sm" data-fm-root="wp-content/plugins" ${!hasAuth ? 'disabled' : ''}>plugins</button>
+            <span id="fm-breadcrumb" style="font-family: var(--font-mono); font-size: 1.2rem; color: var(--text-muted); margin: 0 0.4rem;">/wp-content</span>
+            <button type="button" id="fm-refresh-dir" class="owpd-btn owpd-btn--sm" ${!hasAuth ? 'disabled' : ''}>↻</button>
+          </div>
         </div>
 
         ${
           !hasAuth
-            ? `<div style="margin-top: 0.7rem; font-size: 1.2rem; color: var(--text-muted);">
+            ? `<div style="font-size: 1.25rem; color: var(--text-muted);">
                  ${escapeHtml(t('fmAuthHint', 'Enter WP Username & Application Password to browse and edit files.'))}
                </div>`
-            : ''
-        }
-
-        <div id="fm-workspace" hidden style="margin-top: 1.2rem; border-top: 1px solid var(--border-color); padding-top: 1.2rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.8rem; margin-bottom: 1rem;">
-            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-              <button type="button" class="owpd-btn owpd-btn--sm" data-fm-root="">/</button>
-              <button type="button" class="owpd-btn owpd-btn--sm" data-fm-root="wp-content">wp-content</button>
-              <button type="button" class="owpd-btn owpd-btn--sm" data-fm-root="wp-content/themes">themes</button>
-              <button type="button" class="owpd-btn owpd-btn--sm" data-fm-root="wp-content/plugins">plugins</button>
-              <span id="fm-breadcrumb" style="font-family: var(--font-mono); font-size: 1.2rem; color: var(--text-muted); margin-left: 0.4rem;">/wp-content</span>
-            </div>
-            <button type="button" id="fm-refresh-dir" class="owpd-btn owpd-btn--sm">↻</button>
-          </div>
-
+            : `
           <div class="owpd-fm-split">
             <div class="owpd-fm-tree" id="fm-tree-list"></div>
 
@@ -337,6 +302,7 @@
                   <textarea
                     id="fm-textarea"
                     class="owpd-fm-textarea"
+                    wrap="off"
                     spellcheck="false"
                     autocomplete="off"
                     autocorrect="off"
@@ -352,13 +318,13 @@
                 <span id="fm-file-meta">–</span>
               </div>
             </div>
-          </div>
-        </div>
+          </div>`
+        }
       </div>
     `;
 
-    const toggleBtn = document.getElementById('fm-toggle-btn');
-    const workspace = document.getElementById('fm-workspace');
+    if (!hasAuth) return;
+
     const treeList = document.getElementById('fm-tree-list');
     const breadcrumb = document.getElementById('fm-breadcrumb');
     const refreshDirBtn = document.getElementById('fm-refresh-dir');
@@ -392,7 +358,7 @@
 
       const lang = fmState.openFile ? fmState.openFile.lang : 'plain';
       highlightCodeEl.innerHTML = highlightCode(val, lang);
-      syncScroll();
+      requestAnimationFrame(syncScroll);
     }
 
     function updateDirtyState() {
@@ -495,13 +461,14 @@
         const res = await apiRequest(site, `files/read?path=${encodeURIComponent(filePath)}`);
         const isCritical = Boolean(res.critical);
         const lang = detectLanguage(res.path);
+        const cleanContent = String(res.content ?? '').replace(/\r\n/g, '\n');
 
         fmState.openFile = {
           path: res.path,
           name: res.name,
           lang,
-          content: res.content,
-          originalContent: res.content,
+          content: cleanContent,
+          originalContent: cleanContent,
           critical: isCritical,
           writable: Boolean(res.writable),
           hasBackup: false,
@@ -513,7 +480,9 @@
         criticalBadge.style.display = isCritical ? 'inline-flex' : 'none';
         rollbackBtn.style.display = 'none';
         textarea.disabled = !res.writable;
-        textarea.value = res.content;
+        textarea.value = cleanContent;
+        textarea.scrollTop = 0;
+        textarea.scrollLeft = 0;
         updateEditorView();
         updateDirtyState();
         renderTree();
@@ -548,8 +517,9 @@
             body: JSON.stringify({ path: filePath }),
           });
           if (fmState.openFile && fmState.openFile.path === filePath) {
-            fmState.openFile.originalContent = rb.content;
-            textarea.value = rb.content;
+            const cleanRb = String(rb.content ?? '').replace(/\r\n/g, '\n');
+            fmState.openFile.originalContent = cleanRb;
+            textarea.value = cleanRb;
             updateEditorView();
             updateDirtyState();
           }
@@ -653,9 +623,10 @@
           body: JSON.stringify({ path: fmState.openFile.path }),
         });
 
-        fmState.openFile.originalContent = res.content;
+        const cleanRestored = String(res.content ?? '').replace(/\r\n/g, '\n');
+        fmState.openFile.originalContent = cleanRestored;
         fmState.openFile.hasBackup = false;
-        textarea.value = res.content;
+        textarea.value = cleanRestored;
         rollbackBtn.style.display = 'none';
         updateEditorView();
         updateDirtyState();
@@ -674,18 +645,6 @@
         rollbackBtn.disabled = false;
       }
     }
-
-    toggleBtn?.addEventListener('click', () => {
-      fmState.isExpanded = !fmState.isExpanded;
-      workspace.hidden = !fmState.isExpanded;
-      toggleBtn.textContent = fmState.isExpanded
-        ? t('fmCloseBtn', 'Close File Manager')
-        : t('fmOpenBtn', 'Open File Manager');
-
-      if (fmState.isExpanded && fmState.items.length === 0) {
-        loadDirectory(fmState.currentPath);
-      }
-    });
 
     wrapper.querySelectorAll('[data-fm-root]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -745,6 +704,9 @@
 
     saveBtn?.addEventListener('click', saveCurrentFile);
     rollbackBtn?.addEventListener('click', rollbackCurrentFile);
+
+    // Direkt beim Rendern des Dateien-Tabs Verzeichnis laden
+    loadDirectory(fmState.currentPath);
   }
 
   window.OWPDFileManager = {
