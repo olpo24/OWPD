@@ -106,14 +106,14 @@
     if (!site.companionActive) return '';
 
     if (!hasProOrUltimate()) {
-      return `<span class="owpd-badge owpd-badge--pro-locked" data-action="open-details" data-id="${escapeHtml(site.id)}">🛡️ Security · PRO</span>`;
+      return `<span class="owpd-badge owpd-badge--pro-locked" data-action="open-details" data-id="${escapeHtml(site.id)}">⛨ Security · PRO</span>`;
     }
 
     if (!site.security || !site.security.counts) return '';
 
     const { total = 0, critical = 0, high = 0 } = site.security.counts;
     if (total === 0) {
-      return `<span class="owpd-badge owpd-badge--online" style="cursor:pointer;" data-action="open-security" data-id="${escapeHtml(site.id)}">🛡️ 0 Vulns</span>`;
+      return `<span class="owpd-badge owpd-badge--online" style="cursor:pointer;" data-action="open-security" data-id="${escapeHtml(site.id)}">⛨ 0 Vulns</span>`;
     }
 
     const isSevere = critical > 0 || high > 0;
@@ -125,7 +125,7 @@
         ? `${total} Vuln${total === 1 ? '' : 's'} · ${high} High`
         : `${total} Vuln${total === 1 ? '' : 's'}`;
 
-    return `<span class="owpd-badge ${badgeClass}" style="cursor:pointer;" data-action="open-security" data-id="${escapeHtml(site.id)}">⚠️ ${escapeHtml(label)}</span>`;
+    return `<span class="owpd-badge ${badgeClass}" style="cursor:pointer;" data-action="open-security" data-id="${escapeHtml(site.id)}">⚠ ${escapeHtml(label)}</span>`;
   }
 
   // ---------------------------------------------------------------------------
