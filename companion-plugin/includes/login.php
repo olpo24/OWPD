@@ -1,7 +1,7 @@
 <?php
 /**
  * OWPD Companion - 1-Click Magic Login Module
- * Version: 0.6.2-beta
+ * Version: 0.6.3-beta
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

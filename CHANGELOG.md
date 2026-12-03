@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.6.3-beta] - 2026-12-03
+
+- Improved: Update version to 0.6.4-beta and enhance styles
+- Improved: Add filemanager.js script to dashboard.html
+- Improved: Update dashboard.js
+- Improved: Update messages.json
+- Improved: Update messages.json
+- Improved: Create filemanager.js
+- Improved: Add file manager and code editor with rollback
+- Improved: Bump version to 0.6.4-beta in plugin file
+- Improved: Update dashboard.js
+- Improved: Add backup-related messages to messages.json
+- Improved: Add German translations for backup messages
+- Improved: Add 'backToDashboard' message to localization
+- Improved: Add German translation for 'Back to Dashboard'
+- Improved: Replace security badge icons with new symbols
+- Improved: Update dashboard.js
+- Improved: Update fmt.Println message from 'Hello' to 'Goodbye'
+- Improved: Update dashboard.js
+- Improved: Update backup.js
+- Improved: Implement resumable download with retries and cleanup
+- Improved: Update backup.php
+- Improved: Update backup.php
+- Improved: Implement JSON response parsing with error handling
+- Improved: Update backup.php
+- Improved: Add backup progress UI and formatBytes function
+- Improved: Refactor backup.php for improved functionality
+- Improved: Update backup.js
+
 ## [0.6.2-beta] - 2026-12-03
 
 - Improved: Update messages.json for version 0.6.2-beta

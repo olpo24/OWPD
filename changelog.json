@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.6.3-beta",
+    "date": "2026-12-03",
+    "prerelease": true,
+    "changes": {
+      "added": [],
+      "improved": [
+        "Update version to 0.6.4-beta and enhance styles",
+        "Add filemanager.js script to dashboard.html",
+        "Update dashboard.js",
+        "Update messages.json",
+        "Update messages.json",
+        "Create filemanager.js",
+        "Add file manager and code editor with rollback",
+        "Bump version to 0.6.4-beta in plugin file",
+        "Update dashboard.js",
+        "Add backup-related messages to messages.json",
+        "Add German translations for backup messages",
+        "Add 'backToDashboard' message to localization",
+        "Add German translation for 'Back to Dashboard'",
+        "Replace security badge icons with new symbols",
+        "Update dashboard.js",
+        "Update fmt.Println message from 'Hello' to 'Goodbye'",
+        "Update dashboard.js",
+        "Update backup.js",
+        "Implement resumable download with retries and cleanup",
+        "Update backup.php",
+        "Update backup.php",
+        "Implement JSON response parsing with error handling",
+        "Update backup.php",
+        "Add backup progress UI and formatBytes function",
+        "Refactor backup.php for improved functionality",
+        "Update backup.js"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "0.6.2-beta",
     "date": "2026-12-03",
     "prerelease": true,

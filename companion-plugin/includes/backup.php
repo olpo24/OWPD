@@ -1,7 +1,7 @@
 <?php
 /**
  * OWPD Companion – Backup Module (Database .sql.gz & Chunked Files .zip)
- * Version: 0.6.2-beta
+ * Version: 0.6.3-beta
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
