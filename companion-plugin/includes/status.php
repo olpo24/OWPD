@@ -1,7 +1,7 @@
 <?php
 /**
- * OWPD Companion - System & Updates Status Module
- * Version: 0.6.1-beta
+ * OWPD Companion - System, Updates & Installed Components Status Module
+ * Version: 0.6.2-beta
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -17,7 +17,8 @@ add_action( 'rest_api_init', function () {
 } );
 
 /**
- * Liefert System- und Update-Status inklusive Übersetzungen und Bricks-Infos zurück.
+ * Liefert System- und Update-Status sowie alle installierten Plugins & Themes
+ * für den WPVulnerability Security Audit zurück.
  */
 function owpd_rest_get_status() {
 	require_once ABSPATH . 'wp-admin/includes/update.php';
@@ -39,21 +40,58 @@ function owpd_rest_get_status() {
 
 	$plugin_updates_raw = get_plugin_updates();
 	$plugins_updates    = array();
-	foreach ( $plugin_updates_raw as $plugin_data ) {
+	foreach ( $plugin_updates_raw as $plugin_file => $plugin_data ) {
+		$slug = strpos( $plugin_file, '/' ) !== false
+			? dirname( $plugin_file )
+			: basename( $plugin_file, '.php' );
+
 		$plugins_updates[] = array(
+			'slug'        => $slug,
 			'name'        => $plugin_data->Name ?? '',
 			'version'     => $plugin_data->Version ?? '',
 			'new_version' => $plugin_data->update->new_version ?? '',
 		);
 	}
 
+	// Alle installierten Plugins erfassen (wichtig für Security-Audit auch ohne ausstehendes Update)
+	$all_plugins_raw   = get_plugins();
+	$installed_plugins = array();
+	foreach ( $all_plugins_raw as $plugin_file => $plugin_data ) {
+		$slug = strpos( $plugin_file, '/' ) !== false
+			? dirname( $plugin_file )
+			: basename( $plugin_file, '.php' );
+
+		$installed_plugins[] = array(
+			'slug'    => $slug,
+			'name'    => $plugin_data['Name'] ?? $slug,
+			'version' => $plugin_data['Version'] ?? '',
+			'active'  => is_plugin_active( $plugin_file ),
+		);
+	}
+
 	$theme_updates_raw = get_theme_updates();
 	$themes_updates    = array();
-	foreach ( $theme_updates_raw as $theme_data ) {
+	foreach ( $theme_updates_raw as $theme_slug => $theme_data ) {
 		$themes_updates[] = array(
+			'slug'        => (string) $theme_slug,
 			'name'        => $theme_data->get( 'Name' ),
 			'version'     => $theme_data->get( 'Version' ),
 			'new_version' => $theme_data->update['new_version'] ?? '',
+		);
+	}
+
+	// Alle installierten Themes erfassen
+	$all_themes_raw   = wp_get_themes();
+	$active_stylesheet = get_stylesheet();
+	$active_template   = get_template();
+	$installed_themes  = array();
+	foreach ( $all_themes_raw as $theme_slug => $theme_obj ) {
+		$slug_str = (string) $theme_slug;
+		$installed_themes[] = array(
+			'slug'    => $slug_str,
+			'name'    => $theme_obj->get( 'Name' ),
+			'version' => $theme_obj->get( 'Version' ),
+			'active'  => ( $slug_str === $active_stylesheet || $slug_str === $active_template ),
 		);
 	}
 
@@ -87,8 +125,10 @@ function owpd_rest_get_status() {
 		'new_wp_version'       => $new_wp_ver,
 		'plugins_count'        => count( $plugins_updates ),
 		'plugins_updates'      => $plugins_updates,
+		'installed_plugins'    => $installed_plugins,
 		'themes_count'         => count( $themes_updates ),
 		'themes_updates'       => $themes_updates,
+		'installed_themes'     => $installed_themes,
 		'translations_count'   => count( $translations_updates ),
 		'translations_updates' => $translations_updates,
 		'bricks_active'        => $bricks_active,
