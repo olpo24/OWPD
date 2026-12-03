@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.2-beta
+ * Version: 0.6.1-beta
  */
 
 (() => {
@@ -219,12 +219,17 @@
           <div class="sp-active-context__links">
             ${
               isWpAdmin
-                ? `<a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/" target="_blank" rel="noopener">Frontend ↗</a>
-                   <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener">WP-Admin</a>`
+                ? `<a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/" target="_blank" rel="noopener">Frontend ↗</a>`
                 : hasAutoLogin
-                ? `<button type="button" class="owpd-btn owpd-btn--login owpd-btn--sm" id="sp-context-autologin" data-site-id="${escapeHtml(matched.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>
-                   <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener">WP-Admin</a>`
-                : `<a class="owpd-btn owpd-btn--primary owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener">WP-Admin</a>`
+                ? `<button type="button" class="owpd-btn owpd-btn--login owpd-btn--sm" id="sp-context-autologin" data-site-id="${matched.id}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
+                : `<a class="owpd-btn owpd-btn--login owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener">WP-Admin</a>`
+            }
+            <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/plugins.php" target="_blank" rel="noopener">${escapeHtml(t('plugins', 'Plugins'))}</a>
+            <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/update-core.php" target="_blank" rel="noopener">${escapeHtml(t('updates', 'Updates'))}</a>
+            ${
+              matched.bricksActive
+                ? `<a class="owpd-btn owpd-btn--sm" href="${tab.url.split('?')[0]}?bricks=run" target="_blank" rel="noopener">Bricks</a>`
+                : ''
             }
           </div>
         </div>
@@ -263,7 +268,7 @@
       <div class="sp-active-context" style="display:flex;justify-content:space-between;align-items:center;gap:0.8rem;">
         <div style="min-width:0;">
           <div class="sp-active-context__label">${escapeHtml(t('activeTabDetected', 'Active tab detected'))}</div>
-          <div class="owpd-card__url" style="margin-top:0;">${escapeHtml(origin.replace(/^https?:\/\//, ''))}</div>
+          <div class="owpd-master-card__url" style="margin-top:0;">${escapeHtml(origin.replace(/^https?:\/\//, ''))}</div>
         </div>
         <button type="button" id="sp-quick-add-btn" class="owpd-btn owpd-btn--sm ${allowed ? 'owpd-btn--primary' : ''}">
           ${allowed ? '+ Add' : `Limit (${state.sites.length}/${maxSites})`}
@@ -305,7 +310,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Site-Karten (.owpd-card)
+  // Site-Karten (.sp-card → exakt wie Master Card)
   // ---------------------------------------------------------------------------
 
   function renderSitesList() {
@@ -314,7 +319,7 @@
 
     const filtered = state.sites.filter((site) => {
       if (!state.searchQuery) return true;
-      const hay = `${site.name} ${site.url} ${site.category || ''} ${site.wpVersion || ''} ${site.phpVersion || ''}`.toLowerCase();
+      const hay = `${site.name} ${site.url} ${site.category || ''}`.toLowerCase();
       return hay.includes(state.searchQuery);
     });
 
@@ -336,18 +341,15 @@
     list.innerHTML = filtered
       .map((site) => {
         const cleanUrl = site.url.replace(/\/$/, '');
-        const cleanDomain = cleanUrl.replace(/^https?:\/\//, '');
         const hasAutoLogin = Boolean(site.username && site.appPassword);
         const updatesTotal = getSiteUpdateCount(site);
 
         const wpBadge = site.wpVersion
           ? `<span class="owpd-badge owpd-badge--neutral">WP ${escapeHtml(site.wpVersion)}</span>`
           : '';
-
         const phpBadge = site.phpVersion
           ? `<span class="owpd-badge owpd-badge--neutral">PHP ${escapeHtml(site.phpVersion)}</span>`
           : '';
-
         const updateBadge =
           updatesTotal > 0
             ? `<span class="owpd-badge owpd-badge--updates">${
@@ -356,36 +358,34 @@
                   : escapeHtml(t('updatePlural', '$1 Updates', [updatesTotal]))
               }</span>`
             : site.companionActive
-            ? `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Aktuell'))}</span>`
+            ? `<span class="owpd-badge owpd-badge--online">${escapeHtml(t('upToDate', 'Up to date'))}</span>`
             : '';
 
         return `
-          <article class="owpd-card sp-card" data-id="${escapeHtml(site.id)}">
-            <div>
-              <div class="owpd-card__top sp-card__top">
-                <div class="owpd-card__identity">
-                  <h3 class="owpd-card__name sp-card__name">${escapeHtml(site.name)}</h3>
-                  <a href="${cleanUrl}/" target="_blank" rel="noopener" class="owpd-card__url sp-card__url">
-                    ${escapeHtml(cleanDomain)}
-                  </a>
-                </div>
-                ${renderStatusBadge(site)}
+          <article class="sp-card owpd-master-card" data-id="${escapeHtml(site.id)}">
+            <div class="owpd-master-card__top">
+              <div>
+                <h3 class="owpd-master-card__name">${escapeHtml(site.name)}</h3>
+                <a href="${escapeHtml(cleanUrl)}/" target="_blank" rel="noopener" class="owpd-master-card__url">
+                  ${escapeHtml(cleanUrl.replace(/^https?:\/\//, ''))}
+                </a>
               </div>
-
-              <div class="owpd-card__meta sp-card__meta">
-                ${wpBadge}
-                ${phpBadge}
-                ${updateBadge}
-              </div>
+              ${renderStatusBadge(site)}
             </div>
 
-            <div class="owpd-card__actions sp-card__actions">
+            <div class="owpd-master-card__meta">
+              ${wpBadge}
+              ${phpBadge}
+              ${updateBadge}
+            </div>
+
+            <div class="owpd-master-card__actions">
               ${
                 hasAutoLogin
                   ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
-                  : `<a href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm owpd-btn--primary">${escapeHtml(t('adminShort', 'Admin'))}</a>`
+                  : `<a href="${escapeHtml(cleanUrl)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm owpd-btn--login">${escapeHtml(t('adminShort', 'Admin'))}</a>`
               }
-              <button type="button" class="owpd-btn owpd-btn--sm owpd-card__details-btn" data-open-details="${escapeHtml(site.id)}">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
+              <button type="button" class="owpd-btn owpd-btn--sm" data-action="open-details" data-id="${escapeHtml(site.id)}">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
             </div>
           </article>
         `;
@@ -415,9 +415,9 @@
       });
     });
 
-    list.querySelectorAll('[data-open-details]').forEach((btn) => {
+    list.querySelectorAll('[data-action="open-details"]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD', siteId: btn.dataset.openDetails });
+        chrome.runtime.sendMessage({ type: 'OPEN_DASHBOARD', siteId: btn.dataset.id });
       });
     });
   }
