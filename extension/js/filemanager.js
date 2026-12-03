@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.3-beta
+ * Version: 0.6.4-beta
  */
 
 (() => {
@@ -65,14 +65,14 @@
       data = null;
     }
 
-    if (!res.ok || !data?.ok) {
+    if (!res.ok || (data && data.ok === false)) {
       const err = new Error(data?.message || `HTTP ${res.status}`);
       err.code = data?.code || `http_${res.status}`;
       err.status = res.status;
       throw err;
     }
 
-    return data;
+    return data || { ok: true };
   }
 
   function renderSection(site, helpers = {}) {
@@ -187,14 +187,14 @@
                   <span id="fm-active-file" style="font-family: var(--font-mono); font-size: 1.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                     ${escapeHtml(t('fmNoFileSelected', 'Select a file from the left tree…'))}
                   </span>
-                  <span id="fm-critical-badge" class="owpd-badge owpd-badge--danger" hidden>
+                  <span id="fm-critical-badge" class="owpd-badge owpd-badge--danger" style="display: none;">
                     ${escapeHtml(t('fmCriticalBadge', 'Critical File'))}
                   </span>
-                  <span id="fm-dirty-dot" hidden style="color: var(--accent, ${accentColor}); font-weight: 700;">●</span>
+                  <span id="fm-dirty-dot" style="display: none; color: var(--accent, ${accentColor}); font-weight: 700;">●</span>
                 </div>
 
                 <div style="display: flex; align-items: center; gap: 0.6rem;">
-                  <button type="button" id="fm-rollback-btn" class="owpd-btn owpd-btn--sm" hidden>
+                  <button type="button" id="fm-rollback-btn" class="owpd-btn owpd-btn--sm" style="display: none;">
                     ↺ ${escapeHtml(t('fmRollbackBtn', 'Rollback'))}
                   </button>
                   <button type="button" id="fm-save-btn" class="owpd-btn owpd-btn--sm owpd-btn--primary" disabled>
@@ -253,12 +253,12 @@
 
     function updateDirtyState() {
       if (!fmState.openFile) {
-        dirtyDot.hidden = true;
+        dirtyDot.style.display = 'none';
         saveBtn.disabled = true;
         return;
       }
       const isDirty = textarea.value !== fmState.openFile.originalContent;
-      dirtyDot.hidden = !isDirty;
+      dirtyDot.style.display = isDirty ? 'inline' : 'none';
       saveBtn.disabled = !isDirty || !fmState.openFile.writable;
     }
 
@@ -349,19 +349,21 @@
       setStatus(t('fmLoadingFile', 'Loading file…'));
       try {
         const res = await apiRequest(site, `files/read?path=${encodeURIComponent(filePath)}`);
+        const isCritical = Boolean(res.critical);
+
         fmState.openFile = {
           path: res.path,
           name: res.name,
           content: res.content,
           originalContent: res.content,
-          critical: Boolean(res.critical),
+          critical: isCritical,
           writable: Boolean(res.writable),
           hasBackup: false,
         };
 
         activeFileEl.textContent = res.path;
-        criticalBadge.hidden = !res.critical;
-        rollbackBtn.hidden = true;
+        criticalBadge.style.display = isCritical ? 'inline-flex' : 'none';
+        rollbackBtn.style.display = 'none';
         textarea.disabled = !res.writable;
         textarea.value = res.content;
         updateGutter();
@@ -370,7 +372,7 @@
 
         fileMeta.textContent = `${formatBytes(res.size)}${res.writable ? '' : ' · Read-only'}`;
         setStatus(
-          res.critical
+          isCritical
             ? t('fmCriticalLoadedHint', 'Critical file: confirmation required before saving.')
             : t('fmReadyStatus', 'PHP syntax check & auto-rollback active.')
         );
@@ -384,8 +386,9 @@
 
     async function verifySiteHealthAfterPhpSave(filePath) {
       try {
-        const res = await apiRequest(site, 'status');
-        return Boolean(res && res.ok);
+        // Prüft über den leichtgewichtigen Health-Endpunkt, ob PHP noch fehlerfrei lädt
+        await apiRequest(site, 'files/health');
+        return true;
       } catch {
         setStatus(
           t('fmFatalDetectedRollback', 'PHP error detected! Triggering automatic rollback…'),
@@ -459,7 +462,7 @@
 
         fmState.openFile.originalContent = textarea.value;
         fmState.openFile.hasBackup = Boolean(res.hasBackup);
-        rollbackBtn.hidden = !res.hasBackup;
+        rollbackBtn.style.display = res.hasBackup ? 'inline-flex' : 'none';
         fileMeta.textContent = formatBytes(res.size);
         updateDirtyState();
 
@@ -506,7 +509,7 @@
         fmState.openFile.originalContent = res.content;
         fmState.openFile.hasBackup = false;
         textarea.value = res.content;
-        rollbackBtn.hidden = true;
+        rollbackBtn.style.display = 'none';
         updateGutter();
         updateDirtyState();
 
