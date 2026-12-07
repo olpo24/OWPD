@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "short_name": "OWPD",
-  "version": "1.1.3",
-  "version_name": "0.6.3-beta",
+  "version": "1.1.4",
+  "version_name": "0.6.5-beta",
   "default_locale": "en",
   "description": "__MSG_extDescription__",
   "permissions": [
@@ -15,8 +15,14 @@
   ],
   "host_permissions": [
     "https://owpd.olpo.de/*",
+    "https://api.wpvulnerability.net/*"
+  ],
+  "optional_host_permissions": [
     "https://*/*",
-    "http://*/*"
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "http://*.local/*",
+    "http://*.test/*"
   ],
   "icons": {
     "16": "icons/icon16.png",
