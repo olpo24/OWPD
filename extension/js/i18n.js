@@ -4,6 +4,8 @@
  * Version: 0.6.4-beta
  * Author: Ole Poetter
  * Author URI: https://olpo.de
+ * Copyright (c) 2026 Ole Poetter (https://olpo.de)
+ * License: MIT (see LICENSE file)
  */
 
 function t(key, substitutions = []) {
