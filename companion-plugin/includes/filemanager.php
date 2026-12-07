@@ -1,10 +1,15 @@
 <?php
 /**
  * OWPD Companion Module: File Manager & Code Editor with Auto-Rollback
- *
- * Project: Olpo's WordPressDock (OWPD)
- * Author:  Ole Poetter
+  * Plugin Name: OWPD Companion
+ * Plugin URI:  https://owpd.olpo.de
+ * Description: Lightweight modular REST API companion for Olpo's WordPressDock (OWPD) browser extension.
  * Version: 0.6.4-beta
+ * Author: Ole Poetter
+ * Author URI: https://olpo.de
+ * License:     GPL-2.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain: owpd-companion
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
