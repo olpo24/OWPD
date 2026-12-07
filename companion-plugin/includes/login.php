@@ -1,7 +1,7 @@
 <?php
 /**
  * OWPD Companion - 1-Click Magic Login Module
- * Version: 0.6.3-beta
+ * Version: 0.6.5-beta
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -17,7 +17,7 @@ add_action( 'rest_api_init', function () {
 } );
 
 /**
- * Erzeugt einen einmaligen, 60 Sekunden gültigen Auto-Login-Link.
+ * Erzeugt einen einmaligen, 30 Sekunden gültigen Auto-Login-Link.
  */
 function owpd_rest_create_login_token() {
 	$user_id = get_current_user_id();
@@ -25,8 +25,9 @@ function owpd_rest_create_login_token() {
 		return new WP_Error( 'owpd_no_user', 'User not authenticated.', array( 'status' => 401 ) );
 	}
 
+	$ttl   = 30;
 	$token = wp_generate_password( 48, false, false );
-	set_transient( 'owpd_login_' . hash( 'sha256', $token ), $user_id, 60 );
+	set_transient( 'owpd_login_' . hash( 'sha256', $token ), $user_id, $ttl );
 
 	$login_url = add_query_arg( array(
 		'owpd_autologin' => $token,
@@ -34,19 +35,25 @@ function owpd_rest_create_login_token() {
 
 	return rest_ensure_response( array(
 		'login_url'  => $login_url,
-		'expires_in' => 60,
+		'expires_in' => $ttl,
 	) );
 }
 
 /**
- * Verarbeitet den Einmal-Login-Token beim Aufruf von wp-admin.
+ * Verarbeitet den Einmal-Login-Token atomar beim Aufruf von wp-admin.
  */
 add_action( 'init', function () {
 	if ( empty( $_GET['owpd_autologin'] ) ) {
 		return;
 	}
 
-	$token   = sanitize_text_field( wp_unslash( $_GET['owpd_autologin'] ) );
+	global $wpdb;
+
+	$token = sanitize_text_field( wp_unslash( $_GET['owpd_autologin'] ) );
+	if ( strlen( $token ) !== 48 ) {
+		wp_die( 'OWPD Login-Token ist ungültig.', 'OWPD Login', array( 'response' => 403 ) );
+	}
+
 	$key     = 'owpd_login_' . hash( 'sha256', $token );
 	$user_id = get_transient( $key );
 
@@ -54,11 +61,32 @@ add_action( 'init', function () {
 		wp_die( 'OWPD Login-Token ist ungültig oder abgelaufen.', 'OWPD Login', array( 'response' => 403 ) );
 	}
 
-	delete_transient( $key );
+	// Atomares Konsumieren: Verhindert Race-Conditions bei parallelen Requests
+	if ( ! wp_using_ext_object_cache() ) {
+		$deleted = $wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->options} WHERE option_name = %s",
+				'_transient_' . $key
+			)
+		);
+		delete_option( '_transient_timeout_' . $key );
+
+		if ( (int) $deleted !== 1 ) {
+			wp_die( 'OWPD Login-Token wurde bereits verwendet.', 'OWPD Login', array( 'response' => 403 ) );
+		}
+	} else {
+		delete_transient( $key );
+	}
+
+	$user = get_user_by( 'id', (int) $user_id );
+	if ( ! ( $user instanceof WP_User ) || ! user_can( $user, 'manage_options' ) ) {
+		wp_die( 'OWPD Benutzerkonto ungültig.', 'OWPD Login', array( 'response' => 403 ) );
+	}
 
 	wp_clear_auth_cookie();
-	wp_set_current_user( (int) $user_id );
-	wp_set_auth_cookie( (int) $user_id, true );
+	wp_set_current_user( $user->ID );
+	wp_set_auth_cookie( $user->ID, false );
+	do_action( 'wp_login', $user->user_login, $user );
 
 	wp_safe_redirect( admin_url() );
 	exit;
