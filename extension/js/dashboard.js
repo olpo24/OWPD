@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.4-beta
+ * Version: 0.6.5-beta
  */
 
 (() => {
@@ -39,15 +39,15 @@
   let state = {
     sites: [],
     prefs: { ...DEFAULT_PREFS },
-    filter: 'all', // 'all' | 'updates' | 'vulnerable' | 'offline' | 'settings'
+    filter: 'all',
     searchQuery: '',
     activeDetailSiteId: null,
-    activeDetailTab: 'overview', // 'overview' | 'updates' | 'security' | 'backups' | 'files' | 'settings'
+    activeDetailTab: 'overview',
     sidebarCollapsed: false,
   };
 
   // ---------------------------------------------------------------------------
-  // Storage & i18n Helpers
+  // Storage, URL & i18n Helpers
   // ---------------------------------------------------------------------------
 
   function storageGet(keys) {
@@ -88,11 +88,68 @@
       .replace(/'/g, '&#039;');
   }
 
+  function sanitizeSafeHref(rawUrl) {
+    try {
+      const parsed = new URL(String(rawUrl || ''));
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.href;
+      }
+    } catch (_) {
+      // invalid URL
+    }
+    return '#';
+  }
+
+  function validateAndNormalizeSiteUrl(rawInput) {
+    const trimmed = String(rawInput || '').trim().replace(/\/+$/, '');
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch (_) {
+      throw new Error('Bitte eine gültige URL (z. B. https://example.de) eingeben.');
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    const isLocalHost =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.test');
+
+    if (parsed.protocol === 'http:' && !isLocalHost) {
+      throw new Error('Aus Sicherheitsgründen ist für Live-Websites nur https:// zulässig.');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Nur http:// (lokal) und https:// URLs werden unterstützt.');
+    }
+
+    return parsed;
+  }
+
+  async function requestOriginPermission(origin) {
+    if (!chrome.permissions || typeof chrome.permissions.request !== 'function') {
+      return true;
+    }
+    try {
+      return await chrome.permissions.request({ origins: [`${origin}/*`] });
+    } catch (_) {
+      return false;
+    }
+  }
+
   function formatBytes(bytes) {
     const num = Number(bytes) || 0;
     if (num <= 0) return '0 MB';
     const mb = num / (1024 * 1024);
     return mb >= 10 ? `${mb.toFixed(1)} MB` : `${mb.toFixed(2)} MB`;
+  }
+
+  function debounce(fn, delayMs = 150) {
+    let timer = null;
+    return (...args) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(...args), delayMs);
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -183,7 +240,7 @@
       pill.style.color = '';
       pill.innerHTML =
         `<span style="display:inline-block;width:0.7rem;height:0.7rem;border-radius:50%;background:var(--accent, #e8501f);flex-shrink:0;"></span>` +
-        `<span>Backup (${typeLabel}): <strong>${escapeHtml(primary.siteName)}</strong> · ${primary.percent || 0}%${extra}</span>`;
+        `<span>Backup (${typeLabel}): <strong>${escapeHtml(primary.siteName)}</strong> · ${Number(primary.percent) || 0}%${extra}</span>`;
     } else if (primary.status === 'done') {
       pill.style.borderColor = 'var(--success, #16a34a)';
       pill.style.color = 'var(--success, #16a34a)';
@@ -517,7 +574,7 @@
             <strong>${escapeHtml(t('licenseActivePrefix', '● Active: OWPD'))} ${escapeHtml(lic.plan_label)}</strong><br>
             <span style="opacity:0.85;font-size:1.2rem;">
               ${escapeHtml(t('licenseLimitLabel', 'Site limit'))}: ${escapeHtml(maxLabel)} ·
-              ${escapeHtml(t('licenseDevicesLabel', 'Devices'))}: ${lic.used_activations} / ${lic.max_activations} ·
+              ${escapeHtml(t('licenseDevicesLabel', 'Devices'))}: ${Number(lic.used_activations) || 0} / ${Number(lic.max_activations) || 0} ·
               ${escapeHtml(expiryText)}
             </span>
           </div>
@@ -610,7 +667,6 @@
     state.filter = filter;
     state.activeDetailSiteId = null;
 
-    // Hauptnavigation wieder aufklappen, wenn Detailseite verlassen wird
     setSidebarCollapsed(false);
 
     if (window.location.hash.startsWith('#site=')) {
@@ -708,9 +764,13 @@
   function bindTopbarAndDetailView() {
     const searchInput = document.getElementById('db-search');
     if (searchInput) {
-      searchInput.addEventListener('input', (e) => {
-        state.searchQuery = e.target.value.trim().toLowerCase();
+      const handleSearch = debounce((val) => {
+        state.searchQuery = val.trim().toLowerCase();
         renderGrid();
+      }, 150);
+
+      searchInput.addEventListener('input', (e) => {
+        handleSearch(e.target.value);
       });
     }
 
@@ -786,30 +846,49 @@
           return;
         }
 
-        const rawUrl = document.getElementById('field-url').value.trim().replace(/\/+$/, '');
+        let parsedUrl;
+        try {
+          parsedUrl = validateAndNormalizeSiteUrl(document.getElementById('field-url').value);
+        } catch (err) {
+          showToast(err.message, 'error');
+          return;
+        }
+
+        const cleanUrl = `${parsedUrl.origin}${parsedUrl.pathname.replace(/\/+$/, '')}`;
+        await requestOriginPermission(parsedUrl.origin);
+
         const existing = id ? state.sites.find((s) => s.id === id) : null;
         const finalId = id || 'site-' + Date.now().toString(36);
 
         const siteData = {
           ...(existing || {}),
           id: finalId,
-          name: document.getElementById('field-name').value.trim() || rawUrl,
+          name: document.getElementById('field-name').value.trim() || cleanUrl,
           category: document.getElementById('field-category').value.trim(),
-          url: rawUrl,
+          url: cleanUrl,
           username: document.getElementById('field-username').value.trim(),
           appPassword: document.getElementById('field-app-password').value.trim(),
           notes: document.getElementById('field-notes').value.trim(),
           updatedAt: Date.now(),
         };
 
+        // Aktuellen Storage-Stand frisch lesen, um Race-Conditions mit Background-Checks zu vermeiden
+        const latestData = await storageGet([STORAGE_KEYS.SITES]);
+        const currentSites = Array.isArray(latestData[STORAGE_KEYS.SITES]) ? latestData[STORAGE_KEYS.SITES] : state.sites;
+
         if (id) {
-          const idx = state.sites.findIndex((s) => s.id === id);
-          if (idx !== -1) state.sites[idx] = siteData;
+          const idx = currentSites.findIndex((s) => s.id === id);
+          if (idx !== -1) {
+            currentSites[idx] = { ...currentSites[idx], ...siteData };
+          } else {
+            currentSites.push(siteData);
+          }
         } else {
           siteData.createdAt = Date.now();
-          state.sites.push(siteData);
+          currentSites.push(siteData);
         }
 
+        state.sites = currentSites;
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
         renderStats();
         renderGrid();
@@ -836,7 +915,9 @@
           return;
         }
         if (!confirm(t('confirmDelete', 'Really delete this installation?'))) return;
-        state.sites = state.sites.filter((s) => s.id !== id);
+        const latestData = await storageGet([STORAGE_KEYS.SITES]);
+        const currentSites = Array.isArray(latestData[STORAGE_KEYS.SITES]) ? latestData[STORAGE_KEYS.SITES] : state.sites;
+        state.sites = currentSites.filter((s) => s.id !== id);
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
         closeSiteDetail();
         renderStats();
@@ -966,6 +1047,7 @@
 
     if (overviewEl) {
       const cleanUrl = site.url.replace(/\/+$/, '');
+      const safeCleanHref = sanitizeSafeHref(`${cleanUrl}/`);
       const companionBadge = site.companionActive
         ? `<span class="owpd-badge owpd-badge--online">OWPD Companion aktiv</span>`
         : `<span class="owpd-badge owpd-badge--neutral">Nur HTTP-Check</span>`;
@@ -976,7 +1058,7 @@
             <div>
               <strong style="font-size: 1.45rem;">${escapeHtml(t('detailOverviewTitle', 'Installations-Übersicht'))}</strong>
               <div style="font-size: 1.2rem; color: var(--text-muted); margin-top: 0.2rem;">
-                <a href="${escapeHtml(cleanUrl)}/" target="_blank" rel="noopener" style="color: inherit; font-family: var(--font-mono);">${escapeHtml(cleanUrl)}</a>
+                <a href="${escapeHtml(safeCleanHref)}" target="_blank" rel="noopener" style="color: inherit; font-family: var(--font-mono);">${escapeHtml(cleanUrl)}</a>
                 ${site.category ? ` · <span style="color: var(--primary); font-family: var(--font-mono); text-transform: uppercase;">${escapeHtml(site.category)}</span>` : ''}
               </div>
             </div>
@@ -989,11 +1071,11 @@
           <div class="owpd-sec-kpis" style="margin-bottom: 1.8rem;">
             <div class="owpd-sec-kpi" style="cursor: pointer;" data-jump-tab="updates">
               <div class="owpd-sec-kpi__label">${escapeHtml(t('detailTabUpdates', 'Updates'))}</div>
-              <div class="owpd-sec-kpi__val" style="color: ${updatesTotal > 0 ? 'var(--warning)' : 'var(--success)'};">${updatesTotal}</div>
+              <div class="owpd-sec-kpi__val" style="color: ${updatesTotal > 0 ? 'var(--warning)' : 'var(--success)'};">${Number(updatesTotal) || 0}</div>
             </div>
             <div class="owpd-sec-kpi" style="cursor: pointer;" data-jump-tab="security">
               <div class="owpd-sec-kpi__label">${escapeHtml(t('detailTabSecurity', 'Sicherheit'))}</div>
-              <div class="owpd-sec-kpi__val" style="color: ${!hasProOrUltimate() ? 'var(--text-muted)' : vulnsTotal > 0 ? 'var(--danger)' : 'var(--success)'};">${hasProOrUltimate() ? `${vulnsTotal} Vulns` : 'PRO'}</div>
+              <div class="owpd-sec-kpi__val" style="color: ${!hasProOrUltimate() ? 'var(--text-muted)' : vulnsTotal > 0 ? 'var(--danger)' : 'var(--success)'};">${hasProOrUltimate() ? `${Number(vulnsTotal) || 0} Vulns` : 'PRO'}</div>
             </div>
             <div class="owpd-sec-kpi">
               <div class="owpd-sec-kpi__label">WordPress / PHP</div>
@@ -1117,7 +1199,6 @@
 
     state.activeDetailSiteId = site ? site.id : null;
 
-    // Haupt-Sidebar auf Logo-Breite einfahren (mit Toggle-Button wieder aufklappbar)
     setSidebarCollapsed(true);
 
     document.getElementById('modal-title').textContent = site
@@ -1139,6 +1220,8 @@
     if (topbarActions) {
       if (site && site.url) {
         const cleanUrl = site.url.replace(/\/+$/, '');
+        const safeAdminHref = sanitizeSafeHref(`${cleanUrl}/wp-admin/`);
+        const safeFrontHref = sanitizeSafeHref(`${cleanUrl}/`);
         const hasAutoLogin = Boolean(site.username && site.appPassword);
         topbarActions.innerHTML = `
           ${
@@ -1146,8 +1229,8 @@
               ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
               : ''
           }
-          <a href="${escapeHtml(cleanUrl)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('adminShort', 'Admin'))}</a>
-          <a href="${escapeHtml(cleanUrl)}/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">Frontend ↗</a>
+          <a href="${escapeHtml(safeAdminHref)}" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">${escapeHtml(t('adminShort', 'Admin'))}</a>
+          <a href="${escapeHtml(safeFrontHref)}" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">Frontend ↗</a>
         `;
       } else {
         topbarActions.innerHTML = '';
@@ -1199,7 +1282,7 @@
         <div class="owpd-detail-card">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem; gap: 0.8rem;">
             <strong style="font-size: 1.45rem;">${escapeHtml(t('securityAuditTitle', 'Security & Vulnerabilities'))}</strong>
-            <span class="owpd-badge" style="background: color-mix(in srgb, var(--accent, ${accentColor}) 16%, transparent); color: var(--accent, ${accentColor}); border: 1px solid color-mix(in srgb, var(--accent, ${accentColor}) 45%, transparent); font-weight: 600;">Pro Feature</span>
+            <span class="owpd-badge" style="background: color-mix(in srgb, var(--accent, ${escapeHtml(accentColor)}) 16%, transparent); color: var(--accent, ${escapeHtml(accentColor)}); border: 1px solid color-mix(in srgb, var(--accent, ${escapeHtml(accentColor)}) 45%, transparent); font-weight: 600;">Pro Feature</span>
           </div>
           <p style="margin: 0 0 1.4rem; font-size: 1.3rem; color: var(--text-muted);">
             ${escapeHtml(t('securityProTeaserDesc', 'Automatically scan WordPress Core, all installed plugins, and themes against the WPVulnerability database (CVE & CVSS scores).'))}
@@ -1219,7 +1302,17 @@
     }
 
     const sec = site.security || null;
-    const counts = sec?.counts || { total: 0, critical: 0, high: 0, medium: 0, low: 0, core: 0, plugins: 0, themes: 0 };
+    const rawCounts = sec?.counts || {};
+    const counts = {
+      total: Number(rawCounts.total) || 0,
+      critical: Number(rawCounts.critical) || 0,
+      high: Number(rawCounts.high) || 0,
+      medium: Number(rawCounts.medium) || 0,
+      low: Number(rawCounts.low) || 0,
+      core: Number(rawCounts.core) || 0,
+      plugins: Number(rawCounts.plugins) || 0,
+      themes: Number(rawCounts.themes) || 0,
+    };
     const items = Array.isArray(sec?.items) ? sec.items : [];
 
     const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
@@ -1248,11 +1341,11 @@
 
     const pluginsKpiVal = !sec
       ? '–'
-      : `${counts.plugins} / ${sec.pluginsScanned ?? 0}`;
+      : `${counts.plugins} / ${Number(sec.pluginsScanned) || 0}`;
 
     const themesKpiVal = !sec
       ? '–'
-      : `${counts.themes} / ${sec.themesScanned ?? 0}`;
+      : `${counts.themes} / ${Number(sec.themesScanned) || 0}`;
 
     const cvssKpiVal = sec?.maxCvss ? Number(sec.maxCvss).toFixed(1) : '–';
 
@@ -1265,13 +1358,14 @@
           : `${escapeHtml(v.installedVersion)} · ${escapeHtml(t('securityNoPatch', 'No patch available'))}`;
         const cveText = Array.isArray(v.cves) && v.cves.length > 0 ? v.cves.join(', ') : 'WPVDB';
         const cvssText = v.cvss ? ` ${Number(v.cvss).toFixed(1)}` : '';
+        const safeAdvisoryHref = sanitizeSafeHref(v.advisoryUrl);
 
         return `
           <details class="owpd-vuln-item" ${idx === 0 ? 'open' : ''}>
             <summary class="owpd-vuln-item__summary">
               <div class="owpd-vuln-item__left">
                 <span class="owpd-sev-pill owpd-sev-pill--${escapeHtml(v.severity)}">
-                  ${escapeHtml(v.severity.toUpperCase())}${escapeHtml(cvssText)}
+                  ${escapeHtml(String(v.severity || 'medium').toUpperCase())}${escapeHtml(cvssText)}
                 </span>
                 <span class="owpd-vuln-item__title">${escapeHtml(v.componentName)}</span>
                 <span class="owpd-badge owpd-badge--neutral">${escapeHtml(typeLabel)}</span>
@@ -1282,9 +1376,11 @@
               <div>${escapeHtml(v.description || v.title)}</div>
               <div class="owpd-vuln-item__footer">
                 <span>${escapeHtml(cveText)}</span>
-                <a href="${escapeHtml(v.advisoryUrl)}" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">
-                  WPVulnerability Advisory ↗
-                </a>
+                ${
+                  safeAdvisoryHref !== '#'
+                    ? `<a href="${escapeHtml(safeAdvisoryHref)}" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm">WPVulnerability Advisory ↗</a>`
+                    : ''
+                }
               </div>
             </div>
           </details>
@@ -1397,7 +1493,7 @@
 
     const proBadgeHtml = isPro
       ? `<span class="owpd-badge owpd-badge--neutral">Pro / Ultimate</span>`
-      : `<span class="owpd-badge owpd-badge--pro-accent" style="background: color-mix(in srgb, var(--accent, ${accentColor}) 16%, transparent); color: var(--accent, ${accentColor}); border: 1px solid color-mix(in srgb, var(--accent, ${accentColor}) 45%, transparent); font-weight: 600;">Pro Feature</span>`;
+      : `<span class="owpd-badge owpd-badge--pro-accent" style="background: color-mix(in srgb, var(--accent, ${escapeHtml(accentColor)}) 16%, transparent); color: var(--accent, ${escapeHtml(accentColor)}); border: 1px solid color-mix(in srgb, var(--accent, ${escapeHtml(accentColor)}) 45%, transparent); font-weight: 600;">Pro Feature</span>`;
 
     backupWrapper.innerHTML = `
       <div class="owpd-detail-card">
@@ -1442,7 +1538,7 @@
           <div style="height: 0.6rem; width: 100%; background: var(--border-color); border-radius: 999px; overflow: hidden;">
             <div
               id="modal-backup-progress-bar"
-              style="height: 100%; width: 0%; background: var(--accent, ${accentColor}); transition: width 0.25s ease;"
+              style="height: 100%; width: 0%; background: var(--accent, ${escapeHtml(accentColor)}); transition: width 0.25s ease;"
             ></div>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; margin-top: 0.65rem; font-size: 1.2rem; font-family: var(--font-mono);">
@@ -1686,8 +1782,37 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Export / Import JSON
+  // Export / Import JSON (ohne Klartext-Passwörter & mit Schema-Validierung)
   // ---------------------------------------------------------------------------
+
+  function sanitizeImportedSite(raw, idx) {
+    if (!raw || typeof raw !== 'object') return null;
+
+    let parsedUrl;
+    try {
+      parsedUrl = validateAndNormalizeSiteUrl(raw.url);
+    } catch (_) {
+      return null;
+    }
+
+    const cleanUrl = `${parsedUrl.origin}${parsedUrl.pathname.replace(/\/+$/, '')}`;
+    const safeId =
+      typeof raw.id === 'string' && /^site-[a-zA-Z0-9_-]{4,32}$/.test(raw.id)
+        ? raw.id
+        : `site-${Date.now().toString(36)}-${idx}`;
+
+    return {
+      id: safeId,
+      name: String(raw.name || cleanUrl).slice(0, 120),
+      category: String(raw.category || '').slice(0, 80),
+      url: cleanUrl,
+      username: String(raw.username || '').slice(0, 120),
+      appPassword: '', // Zugangsdaten werden beim Export bewusst nicht im Klartext gespeichert
+      notes: String(raw.notes || '').slice(0, 2000),
+      createdAt: Number(raw.createdAt) || Date.now(),
+      updatedAt: Date.now(),
+    };
+  }
 
   function bindJsonExportImportControls() {
     const exportBtn = document.getElementById('db-export-btn');
@@ -1695,10 +1820,22 @@
 
     if (exportBtn) {
       exportBtn.addEventListener('click', () => {
+        const sanitizedSites = state.sites.map((s) => ({
+          id: s.id,
+          name: s.name,
+          category: s.category || '',
+          url: s.url,
+          username: s.username || '',
+          notes: s.notes || '',
+          createdAt: s.createdAt || Date.now(),
+          updatedAt: s.updatedAt || Date.now(),
+        }));
+
         const payload = {
-          version: '0.6.4-beta',
+          version: '0.6.5-beta',
           exportedAt: new Date().toISOString(),
-          sites: state.sites,
+          credentialsStripped: true,
+          sites: sanitizedSites,
           prefs: state.prefs,
         };
 
@@ -1709,6 +1846,7 @@
         a.download = `owpd-backup-${new Date().toISOString().slice(0, 10)}.json`;
         a.click();
         URL.revokeObjectURL(url);
+        showToast('Export erstellt (Application Passwords aus Sicherheitsgründen entfernt).', 'info');
       });
     }
 
@@ -1719,14 +1857,38 @@
 
         try {
           const parsed = JSON.parse(await file.text());
-          const importedSites = Array.isArray(parsed) ? parsed : parsed.sites;
-          if (!Array.isArray(importedSites)) {
+          const rawList = Array.isArray(parsed) ? parsed : parsed?.sites;
+          if (!Array.isArray(rawList)) {
             throw new Error(t('invalidFormat', 'Invalid JSON format'));
           }
 
-          state.sites = importedSites;
-          if (parsed && !Array.isArray(parsed) && parsed.prefs) {
-            state.prefs = { ...DEFAULT_PREFS, ...parsed.prefs };
+          const maxAllowed = getMaxSites();
+          const validSites = rawList
+            .map((item, idx) => sanitizeImportedSite(item, idx))
+            .filter(Boolean)
+            .slice(0, maxAllowed);
+
+          state.sites = validSites;
+
+          if (parsed && !Array.isArray(parsed) && parsed.prefs && typeof parsed.prefs === 'object') {
+            const allowedThemes = ['system', 'light', 'dark'];
+            state.prefs = {
+              themeMode: allowedThemes.includes(parsed.prefs.themeMode)
+                ? parsed.prefs.themeMode
+                : DEFAULT_PREFS.themeMode,
+              accentColor:
+                typeof parsed.prefs.accentColor === 'string' && /^[a-z0-9-]+$/.test(parsed.prefs.accentColor)
+                  ? parsed.prefs.accentColor
+                  : DEFAULT_PREFS.accentColor,
+              notifyOffline:
+                parsed.prefs.notifyOffline !== undefined
+                  ? Boolean(parsed.prefs.notifyOffline)
+                  : DEFAULT_PREFS.notifyOffline,
+              notifyUpdates:
+                parsed.prefs.notifyUpdates !== undefined
+                  ? Boolean(parsed.prefs.notifyUpdates)
+                  : DEFAULT_PREFS.notifyUpdates,
+            };
           }
 
           await storageSet({
@@ -1744,6 +1906,7 @@
             t('importSuccess', '$1 installations imported.', [state.sites.length]),
             'success'
           );
+          chrome.runtime.sendMessage({ type: 'CHECK_ALL_SITES' });
         } catch (err) {
           showToast(
             t('importFailed', 'Import failed: $1', [err.message || 'Invalid JSON']),
@@ -1796,7 +1959,10 @@
 
     if (!site.security || !site.security.counts) return '';
 
-    const { total = 0, critical = 0, high = 0 } = site.security.counts;
+    const total = Number(site.security.counts.total) || 0;
+    const critical = Number(site.security.counts.critical) || 0;
+    const high = Number(site.security.counts.high) || 0;
+
     if (total === 0) {
       return `<button type="button" class="owpd-badge owpd-badge--online" style="border:none;cursor:pointer;" data-open-security="${escapeHtml(site.id)}">⛨ 0 Vulns</button>`;
     }
@@ -1887,6 +2053,8 @@
     grid.innerHTML = filtered
       .map((site) => {
         const cleanUrl = site.url.replace(/\/$/, '');
+        const safeCleanHref = sanitizeSafeHref(`${cleanUrl}/`);
+        const safeAdminHref = sanitizeSafeHref(`${cleanUrl}/wp-admin/`);
         const hasAutoLogin = Boolean(site.username && site.appPassword);
         const updatesTotal = getTotalUpdatesCount(site);
 
@@ -1914,7 +2082,7 @@
             <div class="owpd-master-card__top">
               <div>
                 <h3 class="owpd-master-card__name">${escapeHtml(site.name)}</h3>
-                <a href="${escapeHtml(cleanUrl)}/" target="_blank" rel="noopener" class="owpd-master-card__url">
+                <a href="${escapeHtml(safeCleanHref)}" target="_blank" rel="noopener" class="owpd-master-card__url">
                   ${escapeHtml(cleanUrl.replace(/^https?:\/\//, ''))}
                 </a>
               </div>
@@ -1932,7 +2100,7 @@
               ${
                 hasAutoLogin
                   ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
-                  : `<a href="${escapeHtml(cleanUrl)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm owpd-btn--login">${escapeHtml(t('adminShort', 'Admin'))}</a>`
+                  : `<a href="${escapeHtml(safeAdminHref)}" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm owpd-btn--login">${escapeHtml(t('adminShort', 'Admin'))}</a>`
               }
               <button type="button" class="owpd-btn owpd-btn--sm" data-open-details="${escapeHtml(site.id)}">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
             </div>
