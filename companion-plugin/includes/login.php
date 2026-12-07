@@ -54,9 +54,18 @@ add_action( 'init', function () {
 		wp_die( 'OWPD Login-Token ist ungültig.', 'OWPD Login', array( 'response' => 403 ) );
 	}
 
-	$key     = 'owpd_login_' . hash( 'sha256', $token );
-	$user_id = get_transient( $key );
+	$token_hash = hash( 'sha256', $token );
+	$key        = 'owpd_login_' . $token_hash;
 
+	// Atomares Lock über Object-Cache (Redis/Memcached), falls aktiv
+	if ( wp_using_ext_object_cache() ) {
+		$lock_key = 'owpd_login_lock_' . $token_hash;
+		if ( ! wp_cache_add( $lock_key, 1, 'owpd_login', 30 ) ) {
+			wp_die( 'OWPD Login-Token wurde bereits verwendet.', 'OWPD Login', array( 'response' => 403 ) );
+		}
+	}
+
+	$user_id = get_transient( $key );
 	if ( ! $user_id ) {
 		wp_die( 'OWPD Login-Token ist ungültig oder abgelaufen.', 'OWPD Login', array( 'response' => 403 ) );
 	}
