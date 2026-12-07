@@ -3,11 +3,13 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.3-beta
+ * Version: 0.6.4-beta
  */
 
 (() => {
   'use strict';
+
+  const SEARCH_DEBOUNCE_MS = 150;
 
   let state = {
     sites: [],
@@ -16,7 +18,10 @@
       accentColor: 'carbon-orange',
     },
     searchQuery: '',
+    missingPermissions: new Set(),
   };
+
+  let searchDebounceTimer = null;
 
   function storageGet(keys) {
     return new Promise((resolve) => {
@@ -56,6 +61,109 @@
       .replace(/'/g, '&#039;');
   }
 
+  function isLocalDevelopmentHost(hostname) {
+    const host = String(hostname || '').toLowerCase();
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '[::1]' ||
+      host.endsWith('.local') ||
+      host.endsWith('.test')
+    );
+  }
+
+  function validateAndNormalizeSiteUrl(rawUrl) {
+    const value = String(rawUrl || '').trim();
+    if (!value) {
+      return { ok: false, error: t('invalidUrlEmpty', 'URL is required.') };
+    }
+
+    let parsed;
+    try {
+      parsed = new URL(value);
+    } catch {
+      return { ok: false, error: t('invalidUrlSyntax', 'Invalid URL format.') };
+    }
+
+    const isHttps = parsed.protocol === 'https:';
+    const isAllowedHttp = parsed.protocol === 'http:' && isLocalDevelopmentHost(parsed.hostname);
+
+    if (!isHttps && !isAllowedHttp) {
+      return {
+        ok: false,
+        error: t(
+          'httpsRequiredError',
+          'Only HTTPS URLs are allowed (HTTP is only permitted for localhost, .local, or .test).'
+        ),
+      };
+    }
+
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    const normalized = `${parsed.origin}${cleanPath === '/' ? '' : cleanPath}`;
+    return { ok: true, url: normalized, origin: parsed.origin };
+  }
+
+  function getOriginPattern(siteUrl) {
+    try {
+      const parsed = new URL(siteUrl);
+      return `${parsed.origin}/*`;
+    } catch {
+      return null;
+    }
+  }
+
+  function hasHostPermissionForSite(siteUrl) {
+    return new Promise((resolve) => {
+      if (!chrome?.permissions?.contains) {
+        resolve(true);
+        return;
+      }
+      const pattern = getOriginPattern(siteUrl);
+      if (!pattern) {
+        resolve(false);
+        return;
+      }
+      chrome.permissions.contains({ origins: [pattern] }, (granted) => {
+        if (chrome.runtime.lastError) {
+          resolve(false);
+          return;
+        }
+        resolve(Boolean(granted));
+      });
+    });
+  }
+
+  function requestHostPermissionForOrigin(origin) {
+    return new Promise((resolve) => {
+      if (!chrome?.permissions?.request) {
+        resolve(true);
+        return;
+      }
+      const cleanOrigin = String(origin || '').replace(/\/+$/, '');
+      chrome.permissions.request({ origins: [`${cleanOrigin}/*`] }, (granted) => {
+        if (chrome.runtime.lastError) {
+          resolve(false);
+          return;
+        }
+        resolve(Boolean(granted));
+      });
+    });
+  }
+
+  async function refreshMissingPermissions() {
+    const missing = new Set();
+    await Promise.all(
+      state.sites.map(async (site) => {
+        if (!site || !site.url) return;
+        const granted = await hasHostPermissionForSite(site.url);
+        if (!granted) {
+          missing.add(site.id);
+        }
+      })
+    );
+    state.missingPermissions = missing;
+  }
+
   function hasProOrUltimate() {
     if (!window.OWPDLicense) return false;
     if (typeof window.OWPDLicense.hasPro === 'function') {
@@ -90,6 +198,9 @@
   }
 
   function renderStatusBadge(site) {
+    if (state.missingPermissions.has(site.id)) {
+      return `<span class="owpd-badge owpd-badge--auth_error"><span class="owpd-dot"></span>${escapeHtml(t('permissionRequiredBadge', 'Permission'))}</span>`;
+    }
     if (site.status === 'online') {
       return `<span class="owpd-badge owpd-badge--online"><span class="owpd-dot"></span>${escapeHtml(t('statusOnline', 'Online'))}</span>`;
     }
@@ -143,10 +254,11 @@
       renderSitesList();
     });
 
-    chrome.storage.onChanged.addListener((changes, area) => {
+    chrome.storage.onChanged.addListener(async (changes, area) => {
       if (area !== 'local') return;
       if (changes.sites) {
         state.sites = Array.isArray(changes.sites.newValue) ? changes.sites.newValue : [];
+        await refreshMissingPermissions();
         renderActiveTabBox();
         renderSitesList();
       }
@@ -167,6 +279,7 @@
     syncThemeUI();
     bindHeaderEvents();
     renderPlanBadge();
+    await refreshMissingPermissions();
     await renderActiveTabBox();
     renderSitesList();
   });
@@ -217,8 +330,12 @@
     const searchInput = document.getElementById('sp-search');
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
-        state.searchQuery = e.target.value.trim().toLowerCase();
-        renderSitesList();
+        const value = e.target.value.trim().toLowerCase();
+        if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = setTimeout(() => {
+          state.searchQuery = value;
+          renderSitesList();
+        }, SEARCH_DEBOUNCE_MS);
       });
     }
   }
@@ -238,37 +355,73 @@
       return;
     }
 
-    const origin = new URL(tab.url).origin;
-    const matched = state.sites.find((s) => s.url.replace(/\/$/, '') === origin);
+    let parsedTabUrl;
+    try {
+      parsedTabUrl = new URL(tab.url);
+    } catch {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+
+    const origin = parsedTabUrl.origin;
+    const matched = state.sites.find((s) => {
+      try {
+        return new URL(s.url).origin === origin;
+      } catch {
+        return s.url.replace(/\/+$/, '') === origin;
+      }
+    });
 
     if (matched) {
-      const cleanUrl = matched.url.replace(/\/$/, '');
-      const isWpAdmin = tab.url.includes('/wp-admin');
+      const cleanUrl = matched.url.replace(/\/+$/, '');
+      const isWpAdmin = parsedTabUrl.pathname.includes('/wp-admin');
       const hasAutoLogin = Boolean(matched.username && matched.appPassword);
+      const missingPerm = state.missingPermissions.has(matched.id);
+      const bricksBaseUrl = `${parsedTabUrl.origin}${parsedTabUrl.pathname}`;
 
       box.hidden = false;
       box.innerHTML = `
         <div class="sp-active-context">
           <div class="sp-active-context__label">${escapeHtml(t('activeTabDetected', 'Active tab detected'))}</div>
           <div class="sp-active-context__title">${escapeHtml(matched.name)}</div>
+          ${
+            missingPerm
+              ? `<div style="margin: 0.6rem 0; font-size: 1.15rem; color: var(--danger);">
+                   ${escapeHtml(t('hostPermissionMissingHint', 'Browser host permission missing for status & auto-login.'))}
+                 </div>`
+              : ''
+          }
           <div class="sp-active-context__links">
             ${
-              isWpAdmin
-                ? `<a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/" target="_blank" rel="noopener">Frontend ↗</a>`
+              missingPerm
+                ? `<button type="button" class="owpd-btn owpd-btn--primary owpd-btn--sm" id="sp-context-grant-perm" data-site-id="${escapeHtml(matched.id)}">${escapeHtml(t('grantPermissionBtn', 'Grant Access'))}</button>`
+                : isWpAdmin
+                ? `<a class="owpd-btn owpd-btn--sm" href="${escapeHtml(cleanUrl)}/" target="_blank" rel="noopener noreferrer">Frontend ↗</a>`
                 : hasAutoLogin
-                ? `<button type="button" class="owpd-btn owpd-btn--login owpd-btn--sm" id="sp-context-autologin" data-site-id="${matched.id}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
-                : `<a class="owpd-btn owpd-btn--login owpd-btn--sm" href="${cleanUrl}/wp-admin/" target="_blank" rel="noopener">WP-Admin</a>`
+                ? `<button type="button" class="owpd-btn owpd-btn--login owpd-btn--sm" id="sp-context-autologin" data-site-id="${escapeHtml(matched.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
+                : `<a class="owpd-btn owpd-btn--login owpd-btn--sm" href="${escapeHtml(cleanUrl)}/wp-admin/" target="_blank" rel="noopener noreferrer">WP-Admin</a>`
             }
-            <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/plugins.php" target="_blank" rel="noopener">${escapeHtml(t('plugins', 'Plugins'))}</a>
-            <a class="owpd-btn owpd-btn--sm" href="${cleanUrl}/wp-admin/update-core.php" target="_blank" rel="noopener">${escapeHtml(t('updates', 'Updates'))}</a>
+            <a class="owpd-btn owpd-btn--sm" href="${escapeHtml(cleanUrl)}/wp-admin/plugins.php" target="_blank" rel="noopener noreferrer">${escapeHtml(t('plugins', 'Plugins'))}</a>
+            <a class="owpd-btn owpd-btn--sm" href="${escapeHtml(cleanUrl)}/wp-admin/update-core.php" target="_blank" rel="noopener noreferrer">${escapeHtml(t('updates', 'Updates'))}</a>
             ${
               matched.bricksActive
-                ? `<a class="owpd-btn owpd-btn--sm" href="${tab.url.split('?')[0]}?bricks=run" target="_blank" rel="noopener">Bricks</a>`
+                ? `<a class="owpd-btn owpd-btn--sm" href="${escapeHtml(bricksBaseUrl)}?bricks=run" target="_blank" rel="noopener noreferrer">Bricks</a>`
                 : ''
             }
           </div>
         </div>
       `;
+
+      document.getElementById('sp-context-grant-perm')?.addEventListener('click', async () => {
+        const granted = await requestHostPermissionForOrigin(origin);
+        if (granted) {
+          await refreshMissingPermissions();
+          await renderActiveTabBox();
+          renderSitesList();
+          chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: matched.id });
+        }
+      });
 
       document.getElementById('sp-context-autologin')?.addEventListener('click', (e) => {
         const btn = e.currentTarget;
@@ -293,6 +446,7 @@
       return;
     }
 
+    const urlValidation = validateAndNormalizeSiteUrl(origin);
     const allowed = canAddSite(state.sites.length);
     const maxSites = getMaxSites();
     const lic = getLicenseState();
@@ -305,8 +459,8 @@
           <div class="sp-active-context__label">${escapeHtml(t('activeTabDetected', 'Active tab detected'))}</div>
           <div class="owpd-master-card__url" style="margin-top:0;">${escapeHtml(origin.replace(/^https?:\/\//, ''))}</div>
         </div>
-        <button type="button" id="sp-quick-add-btn" class="owpd-btn owpd-btn--sm ${allowed ? 'owpd-btn--primary' : ''}">
-          ${allowed ? '+ Add' : `Limit (${state.sites.length}/${maxSites})`}
+        <button type="button" id="sp-quick-add-btn" class="owpd-btn owpd-btn--sm ${allowed && urlValidation.ok ? 'owpd-btn--primary' : ''}">
+          ${!urlValidation.ok ? 'HTTPS only' : allowed ? '+ Add' : `Limit (${state.sites.length}/${maxSites})`}
         </button>
       </div>
     `;
@@ -314,32 +468,66 @@
     const quickAddBtn = document.getElementById('sp-quick-add-btn');
     if (quickAddBtn) {
       quickAddBtn.addEventListener('click', async () => {
-        if (!canAddSite(state.sites.length)) {
+        if (!urlValidation.ok) {
+          alert(urlValidation.error);
+          return;
+        }
+
+        // Frischen Stand aus Storage laden, um Lost-Update-Race zu vermeiden
+        const latestStore = await storageGet(['sites']);
+        const currentSites = Array.isArray(latestStore.sites) ? latestStore.sites : [];
+
+        if (!canAddSite(currentSites.length)) {
           alert(
             t(
               'licenseLimitReachedToast',
               'Limit reached ($1/$2). Upgrade to OWPD $3 to add more sites.',
-              [state.sites.length, maxSites, nextPlan]
+              [currentSites.length, maxSites, nextPlan]
             )
           );
           return;
         }
 
-        state.sites.push({
-          id: 'site-' + Date.now().toString(36),
-          name: tab.title ? tab.title.split('–')[0].trim() : origin,
-          url: origin,
+        if (currentSites.some((s) => s.url.replace(/\/+$/, '') === urlValidation.url)) {
+          state.sites = currentSites;
+          await renderActiveTabBox();
+          renderSitesList();
+          return;
+        }
+
+        const granted = await requestHostPermissionForOrigin(urlValidation.origin);
+        if (!granted) {
+          alert(
+            t(
+              'hostPermissionDenied',
+              'Host permission was denied. OWPD cannot connect to this site without permission.'
+            )
+          );
+          return;
+        }
+
+        const now = Date.now();
+        const newSite = {
+          id: 'site-' + now.toString(36) + Math.random().toString(36).slice(2, 6),
+          name: tab.title ? tab.title.split('–')[0].trim() : urlValidation.origin.replace(/^https?:\/\//, ''),
+          url: urlValidation.url,
           category: '',
           username: '',
           appPassword: '',
           notes: '',
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        });
+          status: 'neutral',
+          createdAt: now,
+          updatedAt: now,
+        };
 
-        await storageSet({ sites: state.sites });
+        const updatedSites = [...currentSites, newSite];
+        await storageSet({ sites: updatedSites });
+        state.sites = updatedSites;
+        await refreshMissingPermissions();
         await renderActiveTabBox();
         renderSitesList();
+
+        chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: newSite.id });
       });
     }
   }
@@ -375,8 +563,9 @@
 
     list.innerHTML = filtered
       .map((site) => {
-        const cleanUrl = site.url.replace(/\/$/, '');
+        const cleanUrl = site.url.replace(/\/+$/, '');
         const hasAutoLogin = Boolean(site.username && site.appPassword);
+        const missingPerm = state.missingPermissions.has(site.id);
         const updatesTotal = getSiteUpdateCount(site);
 
         const wpBadge = site.wpVersion
@@ -403,7 +592,7 @@
             <div class="owpd-master-card__top">
               <div>
                 <h3 class="owpd-master-card__name">${escapeHtml(site.name)}</h3>
-                <a href="${escapeHtml(cleanUrl)}/" target="_blank" rel="noopener" class="owpd-master-card__url">
+                <a href="${escapeHtml(cleanUrl)}/" target="_blank" rel="noopener noreferrer" class="owpd-master-card__url">
                   ${escapeHtml(cleanUrl.replace(/^https?:\/\//, ''))}
                 </a>
               </div>
@@ -419,9 +608,11 @@
 
             <div class="owpd-master-card__actions">
               ${
-                hasAutoLogin
+                missingPerm
+                  ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--primary" data-action="grant-permission" data-id="${escapeHtml(site.id)}">${escapeHtml(t('grantPermissionBtn', 'Grant Access'))}</button>`
+                  : hasAutoLogin
                   ? `<button type="button" class="owpd-btn owpd-btn--sm owpd-btn--login" data-action="autologin" data-id="${escapeHtml(site.id)}">${escapeHtml(t('oneClickLogin', '1-Click Login'))}</button>`
-                  : `<a href="${escapeHtml(cleanUrl)}/wp-admin/" target="_blank" rel="noopener" class="owpd-btn owpd-btn--sm owpd-btn--login">${escapeHtml(t('adminShort', 'Admin'))}</a>`
+                  : `<a href="${escapeHtml(cleanUrl)}/wp-admin/" target="_blank" rel="noopener noreferrer" class="owpd-btn owpd-btn--sm owpd-btn--login">${escapeHtml(t('adminShort', 'Admin'))}</a>`
               }
               <button type="button" class="owpd-btn owpd-btn--sm" data-action="open-details" data-id="${escapeHtml(site.id)}">${escapeHtml(t('detailsArrow', 'Details →'))}</button>
             </div>
@@ -429,6 +620,25 @@
         `;
       })
       .join('');
+
+    list.querySelectorAll('[data-action="grant-permission"]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const site = state.sites.find((s) => s.id === btn.dataset.id);
+        if (!site) return;
+        try {
+          const origin = new URL(site.url).origin;
+          const granted = await requestHostPermissionForOrigin(origin);
+          if (granted) {
+            await refreshMissingPermissions();
+            await renderActiveTabBox();
+            renderSitesList();
+            chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: site.id });
+          }
+        } catch {
+          // Ungültige URL
+        }
+      });
+    });
 
     list.querySelectorAll('[data-action="autologin"]').forEach((btn) => {
       btn.addEventListener('click', () => {
