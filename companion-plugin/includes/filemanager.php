@@ -32,6 +32,51 @@ function owpd_fm_is_disabled_by_config() {
 }
 
 /**
+ * Liefert das geschützte Verzeichnis für File-Manager-Backups (wp-content/uploads/owpd-backups/)
+ * und bereinigt veraltete Editor-Backups (> 24 Stunden).
+ */
+function owpd_fm_get_protected_backup_dir( $run_gc = false ) {
+	if ( function_exists( 'owpd_backup_get_dir' ) ) {
+		$dir = owpd_backup_get_dir( false );
+	} else {
+		$uploads = wp_upload_dir();
+		$dir     = trailingslashit( $uploads['basedir'] ) . 'owpd-backups';
+		if ( ! file_exists( $dir ) ) {
+			wp_mkdir_p( $dir );
+		}
+		$htaccess = $dir . '/.htaccess';
+		$rules    = "<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n\tOrder deny,allow\n\tDeny from all\n</IfModule>\n";
+		if ( ! file_exists( $htaccess ) ) {
+			@file_put_contents( $htaccess, $rules );
+		}
+		$index = $dir . '/index.php';
+		if ( ! file_exists( $index ) ) {
+			@file_put_contents( $index, "<?php // Silence is golden.\n" );
+		}
+	}
+
+	if ( $run_gc ) {
+		$cutoff = time() - DAY_IN_SECONDS;
+		foreach ( glob( $dir . '/owpd-fm-bak-*' ) ?: array() as $old_bak ) {
+			if ( is_file( $old_bak ) && @filemtime( $old_bak ) < $cutoff ) {
+				@unlink( $old_bak );
+			}
+		}
+	}
+
+	return $dir;
+}
+
+/**
+ * Erzeugt den Dateipfad für die geschützte Sicherungskopie einer Datei.
+ */
+function owpd_fm_get_backup_filepath( $real_file ) {
+	$dir  = owpd_fm_get_protected_backup_dir( false );
+	$hash = hash( 'sha256', wp_normalize_path( (string) $real_file ) );
+	return $dir . '/owpd-fm-bak-' . $hash . '.bak';
+}
+
+/**
  * 1. Früher Shutdown-Handler für automatisches PHP-Rollback bei Fatal Errors
  */
 function owpd_fm_register_shutdown_rollback() {
@@ -105,31 +150,31 @@ add_action( 'rest_api_init', function () {
 } );
 
 /**
- * Auth- & Security-Prüfung (inkl. DISALLOW_FILE_EDIT / DISALLOW_FILE_MODS & Multisite Super-Admin)
+ * Auth- & Security-Prüfung: Erst Auth/Capabilities prüfen, danach DISALLOW_*-Konstanten
  */
 function owpd_fm_permission_check( WP_REST_Request $request ) {
+	if ( function_exists( 'owpd_check_super_admin_permission' ) ) {
+		$auth_result = owpd_check_super_admin_permission( $request );
+	} elseif ( function_exists( 'owpd_check_admin_permission' ) ) {
+		$auth_result = owpd_check_admin_permission( $request, true );
+	} elseif ( is_multisite() && ! is_super_admin() ) {
+		$auth_result = new WP_Error( 'owpd_forbidden', 'Super Admin privileges required.', [ 'status' => 403 ] );
+	} elseif ( current_user_can( 'manage_options' ) ) {
+		$auth_result = true;
+	} else {
+		$auth_result = new WP_Error( 'owpd_forbidden', 'Unauthorized access.', [ 'status' => 403 ] );
+	}
+
+	if ( is_wp_error( $auth_result ) || $auth_result !== true ) {
+		return $auth_result;
+	}
+
 	$disabled_reason = owpd_fm_is_disabled_by_config();
 	if ( $disabled_reason !== false ) {
 		return new WP_Error( 'owpd_file_edit_disabled', $disabled_reason, [ 'status' => 403 ] );
 	}
 
-	if ( function_exists( 'owpd_check_super_admin_permission' ) ) {
-		return owpd_check_super_admin_permission( $request );
-	}
-
-	if ( function_exists( 'owpd_check_admin_permission' ) ) {
-		return owpd_check_admin_permission( $request, true );
-	}
-
-	if ( is_multisite() && ! is_super_admin() ) {
-		return new WP_Error( 'owpd_forbidden', 'Super Admin privileges required.', [ 'status' => 403 ] );
-	}
-
-	if ( current_user_can( 'manage_options' ) ) {
-		return true;
-	}
-
-	return new WP_Error( 'owpd_forbidden', 'Unauthorized access.', [ 'status' => 403 ] );
+	return true;
 }
 
 /**
@@ -189,7 +234,7 @@ function owpd_fm_resolve_safe_path( $relative_path ) {
  */
 function owpd_fm_is_critical_path( $real_path, $rel_hint = '' ) {
 	$base           = basename( (string) $real_path );
-	$critical_names = [ 'wp-config.php', '.htaccess', 'owpd-companion.php', 'filemanager.php', 'auth.php', 'backup.php' ];
+	$critical_names = [ 'wp-config.php', '.htaccess', 'owpd-companion.php', 'filemanager.php', 'auth.php', 'backup.php', 'login.php' ];
 	if ( in_array( $base, $critical_names, true ) ) {
 		return true;
 	}
@@ -434,8 +479,9 @@ function owpd_fm_rest_write( WP_REST_Request $request ) {
 		}
 	}
 
-	// 2. Backup-Kopie anlegen (.owpd-bak)
-	$backup_file = $real_file . '.owpd-bak';
+	// 2. Geschützte Backup-Kopie im gesicherten owpd-backups-Verzeichnis anlegen + GC
+	owpd_fm_get_protected_backup_dir( true );
+	$backup_file = owpd_fm_get_backup_filepath( $real_file );
 	if ( ! @copy( $real_file, $backup_file ) ) {
 		return new WP_Error( 'owpd_backup_failed', 'Could not create safety backup before writing.', [ 'status' => 500 ] );
 	}
@@ -493,7 +539,13 @@ function owpd_fm_rest_rollback( WP_REST_Request $request ) {
 		return $real_file;
 	}
 
-	$backup_file = $real_file . '.owpd-bak';
+	$backup_file = owpd_fm_get_backup_filepath( $real_file );
+	// Fallback für ältere .owpd-bak-Dateien im Zielverzeichnis
+	$legacy_backup = $real_file . '.owpd-bak';
+	if ( ! file_exists( $backup_file ) && file_exists( $legacy_backup ) ) {
+		$backup_file = $legacy_backup;
+	}
+
 	if ( ! file_exists( $backup_file ) ) {
 		return new WP_Error( 'owpd_no_backup', 'No rollback backup available for this file.', [ 'status' => 404 ] );
 	}
@@ -503,6 +555,9 @@ function owpd_fm_rest_rollback( WP_REST_Request $request ) {
 	}
 
 	@unlink( $backup_file );
+	if ( file_exists( $legacy_backup ) ) {
+		@unlink( $legacy_backup );
+	}
 	if ( file_exists( OWPD_ROLLBACK_STATE_FILE ) ) {
 		@unlink( OWPD_ROLLBACK_STATE_FILE );
 	}
