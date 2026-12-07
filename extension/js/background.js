@@ -160,7 +160,6 @@ async function mergeSiteStatusesIntoStorage(statusMap) {
     return {
       ...current,
       ...patch,
-      // Benutzer-Konfiguration niemals mit veralteten Werten überschreiben
       name: current.name,
       category: current.category,
       url: current.url,
@@ -175,7 +174,7 @@ async function mergeSiteStatusesIntoStorage(statusMap) {
 }
 
 /**
- * 1-Click Admin Login
+ * 1-Click Admin Login (mit strikter Origin-Validierung der zurückgegebenen login_url)
  */
 async function executeOneClickLogin(siteId) {
   const { sites = [] } = await chrome.storage.local.get('sites');
@@ -185,28 +184,52 @@ async function executeOneClickLogin(siteId) {
   }
 
   const cleanUrl = site.url.replace(/\/$/, '');
+  const expectedOrigin = new URL(cleanUrl).origin;
   const token = btoa(`${site.username}:${site.appPassword}`);
 
-  const res = await fetch(`${cleanUrl}/wp-json/owpd/v1/login-token`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Basic ${token}`,
-      'X-OWPD-Authorization': `Basic ${token}`,
-      Accept: 'application/json',
-    },
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+
+  let res;
+  try {
+    res = await fetch(`${cleanUrl}/wp-json/owpd/v1/login-token`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${token}`,
+        'X-OWPD-Authorization': `Basic ${token}`,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
 
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
 
   const data = await res.json();
-  if (data.login_url) {
-    await chrome.tabs.create({ url: data.login_url });
-    return { ok: true };
+  if (!data.login_url) {
+    throw new Error('No login URL returned');
   }
 
-  throw new Error('No login URL returned');
+  let parsedLoginUrl;
+  try {
+    parsedLoginUrl = new URL(String(data.login_url));
+  } catch (_) {
+    throw new Error('Invalid login URL returned');
+  }
+
+  if (
+    (parsedLoginUrl.protocol !== 'https:' && parsedLoginUrl.protocol !== 'http:') ||
+    parsedLoginUrl.origin !== expectedOrigin
+  ) {
+    throw new Error('Login URL origin mismatch');
+  }
+
+  await chrome.tabs.create({ url: parsedLoginUrl.href });
+  return { ok: true };
 }
 
 async function openOrFocusDashboard(siteId) {
@@ -312,8 +335,12 @@ async function fetchSiteStatusPatch(site) {
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
-    const response = await fetch(endpoint, { headers, signal: controller.signal });
-    clearTimeout(timeout);
+    let response;
+    try {
+      response = await fetch(endpoint, { headers, signal: controller.signal });
+    } finally {
+      clearTimeout(timeout);
+    }
 
     if (!response.ok) {
       return {
@@ -382,50 +409,66 @@ async function fetchSiteStatusPatch(site) {
 }
 
 async function scanSingleSiteSecurityById(siteId, forceRefresh = true) {
-  if (self.OWPDLicense) {
-    await self.OWPDLicense.init();
+  try {
+    if (self.OWPDLicense) {
+      await self.OWPDLicense.init();
+    }
+    if (!hasProAccess()) {
+      return { ok: false, error: 'PRO_REQUIRED' };
+    }
+
+    const { sites = [], accentColor } = await chrome.storage.local.get(['sites', 'accentColor']);
+    const targetSite = sites.find((s) => s.id === siteId);
+    if (!targetSite) return { ok: false, error: 'SITE_NOT_FOUND' };
+    if (!targetSite.companionActive) return { ok: false, error: 'COMPANION_REQUIRED' };
+    if (!targetSite.username || !targetSite.appPassword) {
+      return { ok: false, error: 'MISSING_CREDENTIALS' };
+    }
+
+    const cleanUrl = targetSite.url.replace(/\/$/, '');
+    const token = btoa(`${targetSite.username}:${targetSite.appPassword}`);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    let statusRes;
+    try {
+      statusRes = await fetch(`${cleanUrl}/wp-json/owpd/v1/status`, {
+        headers: {
+          Authorization: `Basic ${token}`,
+          'X-OWPD-Authorization': `Basic ${token}`,
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    if (!statusRes.ok) {
+      return { ok: false, error: `HTTP_${statusRes.status}` };
+    }
+
+    const statusData = await statusRes.json();
+    const scanTarget = {
+      ...targetSite,
+      wpVersion: statusData.wp_version || targetSite.wpVersion || '',
+      installedPlugins: Array.isArray(statusData.installed_plugins) ? statusData.installed_plugins : [],
+      installedThemes: Array.isArray(statusData.installed_themes) ? statusData.installed_themes : [],
+    };
+
+    const securityResult = await self.OWPDSecurity.scanSite(scanTarget, { forceRefresh });
+    const compacted = compactSecurityResult(securityResult);
+
+    const statusMap = new Map([[siteId, { security: compacted }]]);
+    const mergedSites = await mergeSiteStatusesIntoStorage(statusMap);
+    const updatedSite = mergedSites.find((s) => s.id === siteId) || { ...targetSite, security: compacted };
+
+    await updateExtensionBadge(mergedSites, accentColor);
+    return { ok: true, site: updatedSite };
+  } catch (err) {
+    const errCode = err?.name === 'AbortError' ? 'TIMEOUT' : err?.message || 'SCAN_FAILED';
+    return { ok: false, error: errCode };
   }
-  if (!hasProAccess()) {
-    return { ok: false, error: 'PRO_REQUIRED' };
-  }
-
-  const { sites = [], accentColor } = await chrome.storage.local.get(['sites', 'accentColor']);
-  const targetSite = sites.find((s) => s.id === siteId);
-  if (!targetSite) return { ok: false, error: 'SITE_NOT_FOUND' };
-  if (!targetSite.companionActive) return { ok: false, error: 'COMPANION_REQUIRED' };
-
-  // Aktuelle Plugin-/Theme-Listen frisch vom Companion holen
-  const cleanUrl = targetSite.url.replace(/\/$/, '');
-  const token = btoa(`${targetSite.username}:${targetSite.appPassword}`);
-  const statusRes = await fetch(`${cleanUrl}/wp-json/owpd/v1/status`, {
-    headers: {
-      Authorization: `Basic ${token}`,
-      'X-OWPD-Authorization': `Basic ${token}`,
-      Accept: 'application/json',
-    },
-  });
-
-  if (!statusRes.ok) {
-    return { ok: false, error: `HTTP_${statusRes.status}` };
-  }
-
-  const statusData = await statusRes.json();
-  const scanTarget = {
-    ...targetSite,
-    wpVersion: statusData.wp_version || targetSite.wpVersion || '',
-    installedPlugins: Array.isArray(statusData.installed_plugins) ? statusData.installed_plugins : [],
-    installedThemes: Array.isArray(statusData.installed_themes) ? statusData.installed_themes : [],
-  };
-
-  const securityResult = await self.OWPDSecurity.scanSite(scanTarget, { forceRefresh });
-  const compacted = compactSecurityResult(securityResult);
-
-  const statusMap = new Map([[siteId, { security: compacted }]]);
-  const mergedSites = await mergeSiteStatusesIntoStorage(statusMap);
-  const updatedSite = mergedSites.find((s) => s.id === siteId) || { ...targetSite, security: compacted };
-
-  await updateExtensionBadge(mergedSites, accentColor);
-  return { ok: true, site: updatedSite };
 }
 
 async function checkSingleSiteById(siteId) {
