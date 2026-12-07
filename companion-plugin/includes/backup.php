@@ -1,7 +1,7 @@
 <?php
 /**
  * OWPD Companion – Backup Module (Database .sql.gz & Chunked Files .zip)
- * Version: 0.6.3-beta
+ * Version: 0.6.5-beta
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -86,9 +86,11 @@ function owpd_backup_register_fatal_guard() {
 
 /**
  * Liefert ein zuverlässiges, geschütztes Backup-Verzeichnis unter wp-content/uploads/owpd-backups/
- * und bereinigt alte temporäre Dateien (> 30 Minuten).
+ * und bereinigt optional alte temporäre Dateien (> 30 Minuten).
+ *
+ * @param bool $run_gc Garbage Collection ausführen (nur bei init/db sinnvoll, nicht bei jedem Step).
  */
-function owpd_backup_get_dir() {
+function owpd_backup_get_dir( $run_gc = false ) {
 	$uploads = wp_upload_dir();
 	$dir     = trailingslashit( $uploads['basedir'] ) . 'owpd-backups';
 
@@ -97,8 +99,9 @@ function owpd_backup_get_dir() {
 	}
 
 	$htaccess = $dir . '/.htaccess';
-	if ( ! file_exists( $htaccess ) ) {
-		@file_put_contents( $htaccess, "Order deny,allow\nDeny from all\n" );
+	$rules    = "<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n\tOrder deny,allow\n\tDeny from all\n</IfModule>\n";
+	if ( ! file_exists( $htaccess ) || strpos( (string) @file_get_contents( $htaccess ), 'Require all denied' ) === false ) {
+		@file_put_contents( $htaccess, $rules );
 	}
 
 	$index = $dir . '/index.php';
@@ -106,11 +109,12 @@ function owpd_backup_get_dir() {
 		@file_put_contents( $index, "<?php // Silence is golden.\n" );
 	}
 
-	// Garbage Collection: Dateien älter als 30 Minuten entfernen
-	$cutoff = time() - 1800;
-	foreach ( glob( $dir . '/owpd-*' ) ?: array() as $old_file ) {
-		if ( is_file( $old_file ) && @filemtime( $old_file ) < $cutoff ) {
-			@unlink( $old_file );
+	if ( $run_gc ) {
+		$cutoff = time() - 1800;
+		foreach ( glob( $dir . '/owpd-*' ) ?: array() as $old_file ) {
+			if ( is_file( $old_file ) && @filemtime( $old_file ) < $cutoff ) {
+				@unlink( $old_file );
+			}
 		}
 	}
 
@@ -124,6 +128,69 @@ function owpd_backup_site_slug() {
 	$host = parse_url( home_url(), PHP_URL_HOST ) ?: 'site';
 	$slug = preg_replace( '/[^a-zA-Z0-9_-]+/', '-', $host );
 	return trim( $slug, '-' ) ?: 'site';
+}
+
+/**
+ * Ermittelt für eine Tabelle einen einzelnen numerischen Primary Key für schnelle Keyset-Paginierung
+ * sowie Spaltentypen für sicheres Escaping.
+ */
+function owpd_backup_inspect_table( $escaped_table ) {
+	global $wpdb;
+
+	$columns_info = $wpdb->get_results( "SHOW COLUMNS FROM `{$escaped_table}`", ARRAY_A );
+	$pk_cols      = array();
+	$int_cols     = array();
+	$blob_cols    = array();
+
+	if ( is_array( $columns_info ) ) {
+		foreach ( $columns_info as $col ) {
+			$field = $col['Field'];
+			$type  = strtolower( (string) $col['Type'] );
+
+			if ( ( $col['Key'] ?? '' ) === 'PRI' ) {
+				$pk_cols[] = $field;
+			}
+			if ( preg_match( '/^(tinyint|smallint|mediumint|int|bigint)\b/', $type ) ) {
+				$int_cols[ $field ] = true;
+			}
+			if ( preg_match( '/(blob|binary|varbinary)\b/', $type ) ) {
+				$blob_cols[ $field ] = true;
+			}
+		}
+	}
+
+	$single_int_pk = ( count( $pk_cols ) === 1 && isset( $int_cols[ $pk_cols[0] ] ) ) ? $pk_cols[0] : null;
+
+	return array(
+		'pk_cols'       => $pk_cols,
+		'single_int_pk' => $single_int_pk,
+		'blob_cols'     => $blob_cols,
+	);
+}
+
+/**
+ * Formatiert einen Datenbankwert sicher für INSERT-Statements inkl. remove_placeholder_escape().
+ */
+function owpd_backup_format_sql_value( $val, $is_blob = false ) {
+	global $wpdb;
+
+	if ( $val === null ) {
+		return 'NULL';
+	}
+
+	if ( $is_blob ) {
+		if ( $val === '' ) {
+			return "''";
+		}
+		return '0x' . bin2hex( (string) $val );
+	}
+
+	if ( is_numeric( $val ) && ! preg_match( '/^0\d+/', (string) $val ) && ! is_string( $val ) ) {
+		return (string) $val;
+	}
+
+	$escaped = $wpdb->remove_placeholder_escape( esc_sql( (string) $val ) );
+	return "'" . $escaped . "'";
 }
 
 /**
@@ -142,7 +209,7 @@ function owpd_rest_backup_db( WP_REST_Request $request ) {
 
 	@set_time_limit( 300 );
 
-	$dir      = owpd_backup_get_dir();
+	$dir      = owpd_backup_get_dir( true );
 	$slug     = owpd_backup_site_slug();
 	$token    = wp_generate_password( 12, false, false );
 	$filename = sprintf( 'owpd-db-%s-%s-%s.sql.gz', $slug, gmdate( 'Y-m-d_H-i-s' ), $token );
@@ -172,13 +239,46 @@ function owpd_rest_backup_db( WP_REST_Request $request ) {
 			gzwrite( $gz, $create_row[1] . ";\n\n" );
 		}
 
-		$offset = 0;
-		$limit  = 500;
+		$meta       = owpd_backup_inspect_table( $escaped_table );
+		$int_pk     = $meta['single_int_pk'];
+		$blob_cols  = $meta['blob_cols'];
+		$order_by   = '';
+
+		if ( ! empty( $meta['pk_cols'] ) ) {
+			$pk_escaped = array_map( function ( $c ) {
+				return '`' . str_replace( '`', '``', $c ) . '`';
+			}, $meta['pk_cols'] );
+			$order_by   = ' ORDER BY ' . implode( ', ', $pk_escaped ) . ' ASC';
+		}
+
+		$offset  = 0;
+		$limit   = 500;
+		$last_id = null;
+
 		while ( true ) {
-			$rows = $wpdb->get_results(
-				$wpdb->prepare( "SELECT * FROM `{$escaped_table}` LIMIT %d OFFSET %d", $limit, $offset ),
-				ARRAY_A
-			);
+			if ( $int_pk !== null ) {
+				$pk_ident = '`' . str_replace( '`', '``', $int_pk ) . '`';
+				if ( $last_id === null ) {
+					$query = $wpdb->prepare(
+						"SELECT * FROM `{$escaped_table}` ORDER BY {$pk_ident} ASC LIMIT %d",
+						$limit
+					);
+				} else {
+					$query = $wpdb->prepare(
+						"SELECT * FROM `{$escaped_table}` WHERE {$pk_ident} > %d ORDER BY {$pk_ident} ASC LIMIT %d",
+						$last_id,
+						$limit
+					);
+				}
+			} else {
+				$query = $wpdb->prepare(
+					"SELECT * FROM `{$escaped_table}`{$order_by} LIMIT %d OFFSET %d",
+					$limit,
+					$offset
+				);
+			}
+
+			$rows = $wpdb->get_results( $query, ARRAY_A );
 			if ( empty( $rows ) ) {
 				break;
 			}
@@ -191,20 +291,20 @@ function owpd_rest_backup_db( WP_REST_Request $request ) {
 			$values_sql = array();
 			foreach ( $rows as $row ) {
 				$vals = array();
-				foreach ( $row as $val ) {
-					if ( $val === null ) {
-						$vals[] = 'NULL';
-					} elseif ( is_numeric( $val ) && ! preg_match( '/^0\d+/', (string) $val ) ) {
-						$vals[] = $val;
-					} else {
-						$vals[] = "'" . esc_sql( $val ) . "'";
-					}
+				foreach ( $row as $col_name => $val ) {
+					$vals[] = owpd_backup_format_sql_value( $val, isset( $blob_cols[ $col_name ] ) );
 				}
 				$values_sql[] = '(' . implode( ', ', $vals ) . ')';
 			}
 
 			gzwrite( $gz, "INSERT INTO `{$escaped_table}` ({$col_list}) VALUES\n" . implode( ",\n", $values_sql ) . ";\n" );
-			$offset += $limit;
+
+			if ( $int_pk !== null ) {
+				$last_row = end( $rows );
+				$last_id  = (int) $last_row[ $int_pk ];
+			} else {
+				$offset += $limit;
+			}
 
 			if ( count( $rows ) < $limit ) {
 				break;
@@ -246,7 +346,10 @@ function owpd_rest_backup_files_init( WP_REST_Request $request ) {
 
 	@set_time_limit( 180 );
 
-	$dir       = owpd_backup_get_dir();
+	$params         = $request->get_json_params();
+	$exclude_config = is_array( $params ) && ! empty( $params['excludeConfig'] );
+
+	$dir       = owpd_backup_get_dir( true );
 	$slug      = owpd_backup_site_slug();
 	$job_id    = wp_generate_password( 16, false, false );
 	$token     = wp_generate_password( 10, false, false );
@@ -267,14 +370,16 @@ function owpd_rest_backup_files_init( WP_REST_Request $request ) {
 	$abspath    = wp_normalize_path( ABSPATH );
 	$wp_content = wp_normalize_path( WP_CONTENT_DIR );
 
-	if ( is_file( $abspath . 'wp-config.php' ) && is_readable( $abspath . 'wp-config.php' ) ) {
-		fwrite( $list_fp, "wp-config.php\t" . $abspath . "wp-config.php\n" );
-		$total++;
-	} else {
-		$parent_cfg = dirname( rtrim( $abspath, '/' ) ) . '/wp-config.php';
-		if ( is_file( $parent_cfg ) && is_readable( $parent_cfg ) ) {
-			fwrite( $list_fp, "wp-config.php\t" . $parent_cfg . "\n" );
+	if ( ! $exclude_config ) {
+		if ( is_file( $abspath . 'wp-config.php' ) && is_readable( $abspath . 'wp-config.php' ) ) {
+			fwrite( $list_fp, "wp-config.php\t" . $abspath . "wp-config.php\n" );
 			$total++;
+		} else {
+			$parent_cfg = dirname( rtrim( $abspath, '/' ) ) . '/wp-config.php';
+			if ( is_file( $parent_cfg ) && is_readable( $parent_cfg ) ) {
+				fwrite( $list_fp, "wp-config.php\t" . $parent_cfg . "\n" );
+				$total++;
+			}
 		}
 	}
 
@@ -380,7 +485,7 @@ function owpd_rest_backup_files_step( WP_REST_Request $request ) {
 			), 400 );
 		}
 
-		$dir       = owpd_backup_get_dir();
+		$dir       = owpd_backup_get_dir( false );
 		$meta_path = $dir . '/owpd-job-' . $job_id . '.json';
 
 		if ( ! file_exists( $meta_path ) ) {
@@ -505,7 +610,7 @@ function owpd_rest_backup_files_step( WP_REST_Request $request ) {
 }
 
 /**
- * 4) Sicheres Streaming des Backup-Archivs (inkl. HTTP Range Support für Chunked Downloads)
+ * 4) Sicheres Streaming des Backup-Archivs (inkl. HTTP Range Support & Auto-Delete am Dateiende)
  */
 function owpd_rest_backup_download( WP_REST_Request $request ) {
 	owpd_backup_register_fatal_guard();
@@ -520,7 +625,7 @@ function owpd_rest_backup_download( WP_REST_Request $request ) {
 		), 400 );
 	}
 
-	$dir      = owpd_backup_get_dir();
+	$dir      = owpd_backup_get_dir( false );
 	$filepath = $dir . '/' . $filename;
 
 	if ( ! file_exists( $filepath ) || ! is_readable( $filepath ) ) {
@@ -539,7 +644,6 @@ function owpd_rest_backup_download( WP_REST_Request $request ) {
 		@ob_end_clean();
 	}
 
-	// CORS-Header explizit setzen, da exit() nach dem Streaming den WP-REST-Server umgeht
 	$origin = get_http_origin();
 	if ( $origin ) {
 		header( 'Access-Control-Allow-Origin: ' . $origin );
@@ -555,8 +659,8 @@ function owpd_rest_backup_download( WP_REST_Request $request ) {
 	header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
 	header( 'Pragma: no-cache' );
 
-	$start = 0;
-	$end   = $filesize - 1;
+	$start      = 0;
+	$end        = $filesize - 1;
 	$is_partial = false;
 
 	$range_header = $request->get_header( 'range' );
@@ -590,7 +694,8 @@ function owpd_rest_backup_download( WP_REST_Request $request ) {
 
 	header( 'Content-Length: ' . $length );
 
-	$fp = fopen( $filepath, 'rb' );
+	$fp        = fopen( $filepath, 'rb' );
+	$completed = false;
 	if ( $fp ) {
 		if ( $start > 0 ) {
 			fseek( $fp, $start );
@@ -607,14 +712,20 @@ function owpd_rest_backup_download( WP_REST_Request $request ) {
 			flush();
 			$remaining -= strlen( $buffer );
 		}
+		$completed = ( $remaining === 0 );
 		fclose( $fp );
+	}
+
+	// Datei nach vollständigem Download (oder letztem Range-Chunk) sofort vom Server entfernen
+	if ( $completed && $end >= ( $filesize - 1 ) ) {
+		@unlink( $filepath );
 	}
 
 	exit;
 }
 
 /**
- * 5) Explizites Cleanup nach erfolgreichem Client-Download
+ * 5) Explizites Cleanup nach erfolgreichem oder abgebrochenem Client-Download
  */
 function owpd_rest_backup_cleanup( WP_REST_Request $request ) {
 	$params = $request->get_json_params();
@@ -632,7 +743,7 @@ function owpd_rest_backup_cleanup( WP_REST_Request $request ) {
 		), 400 );
 	}
 
-	$dir      = owpd_backup_get_dir();
+	$dir      = owpd_backup_get_dir( false );
 	$filepath = $dir . '/' . $filename;
 
 	if ( file_exists( $filepath ) ) {
