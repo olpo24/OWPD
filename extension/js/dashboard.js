@@ -126,6 +126,15 @@
     return parsed;
   }
 
+  function getOriginPattern(rawUrl) {
+    try {
+      const parsed = new URL(String(rawUrl || ''));
+      return `${parsed.origin}/*`;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function requestOriginPermission(origin) {
     if (!chrome.permissions || typeof chrome.permissions.request !== 'function') {
       return true;
@@ -135,6 +144,106 @@
     } catch (_) {
       return false;
     }
+  }
+
+  async function removeUnusedOriginPermission(deletedUrl, remainingSites) {
+    if (!chrome.permissions || typeof chrome.permissions.remove !== 'function') {
+      return;
+    }
+    const targetPattern = getOriginPattern(deletedUrl);
+    if (!targetPattern) return;
+
+    const stillUsed = (remainingSites || []).some(
+      (s) => getOriginPattern(s.url) === targetPattern
+    );
+    if (stillUsed) return;
+
+    try {
+      await chrome.permissions.remove({ origins: [targetPattern] });
+    } catch (_) {
+      // Optional permissions API kann bei festen Manifest-Host-Permissions ablehnen
+    }
+  }
+
+  async function getMissingOriginPatterns(sitesList) {
+    if (!chrome.permissions || typeof chrome.permissions.contains !== 'function') {
+      return [];
+    }
+    const uniquePatterns = Array.from(
+      new Set((sitesList || []).map((s) => getOriginPattern(s.url)).filter(Boolean))
+    );
+    const missing = [];
+    for (const pattern of uniquePatterns) {
+      try {
+        const granted = await chrome.permissions.contains({ origins: [pattern] });
+        if (!granted) {
+          missing.push(pattern);
+        }
+      } catch (_) {
+        // ignore invalid pattern
+      }
+    }
+    return missing;
+  }
+
+  function renderPermissionPromptBanner(missingPatterns) {
+    const existing = document.getElementById('owpd-permission-banner');
+    if (!missingPatterns || missingPatterns.length === 0) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const hostContainer = document.querySelector('#db-sites-view') || document.body;
+    let banner = existing;
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'owpd-permission-banner';
+      banner.style.cssText =
+        'margin:0 0 1.4rem;padding:1rem 1.4rem;border-radius:0.8rem;background:rgba(232,80,31,0.12);border:1px solid rgba(232,80,31,0.4);display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;font-size:1.3rem;';
+      const statsEl = document.getElementById('db-stats');
+      if (statsEl && statsEl.parentElement === hostContainer) {
+        hostContainer.insertBefore(banner, statsEl);
+      } else {
+        hostContainer.prepend(banner);
+      }
+    }
+
+    banner.innerHTML = `
+      <span>
+        <strong>${escapeHtml(t('permMissingTitle', 'Website-Berechtigungen erforderlich'))}:</strong>
+        ${escapeHtml(
+          t(
+            'permMissingDesc',
+            'Für $1 importierte Website(s) fehlt noch die Browser-Zugriffsfreigabe.',
+            [missingPatterns.length]
+          )
+        )}
+      </span>
+      <button type="button" id="owpd-btn-grant-missing-perms" class="owpd-btn owpd-btn--sm owpd-btn--primary">
+        ${escapeHtml(t('permGrantBtn', 'Berechtigungen jetzt freigeben'))}
+      </button>
+    `;
+
+    document.getElementById('owpd-btn-grant-missing-perms')?.addEventListener('click', async () => {
+      if (!chrome.permissions || typeof chrome.permissions.request !== 'function') return;
+      try {
+        const granted = await chrome.permissions.request({ origins: missingPatterns });
+        if (granted) {
+          banner.remove();
+          showToast(t('permGrantedToast', 'Website-Berechtigungen freigegeben.'), 'success');
+          chrome.runtime.sendMessage({ type: 'CHECK_ALL_SITES' });
+        } else {
+          showToast(t('permDeniedToast', 'Berechtigungen wurden nicht erteilt.'), 'error');
+        }
+      } catch (err) {
+        showToast(err.message || 'Permission request failed.', 'error');
+      }
+    });
+  }
+
+  async function refreshMissingPermissionsUI() {
+    const missing = await getMissingOriginPatterns(state.sites);
+    renderPermissionPromptBanner(missing);
   }
 
   function formatBytes(bytes) {
@@ -298,12 +407,19 @@
     }
 
     const toast = document.createElement('div');
-    const bg = type === 'error' ? '#dc2626' : type === 'success' ? '#16a34a' : '#1e293b';
+    const bg =
+      type === 'error'
+        ? '#dc2626'
+        : type === 'warning'
+        ? '#d97706'
+        : type === 'success'
+        ? '#16a34a'
+        : '#1e293b';
     toast.style.cssText = `background:${bg};color:#fff;padding:0.9rem 1.4rem;border-radius:0.8rem;font-size:1.3rem;box-shadow:0 8px 24px rgba(0,0,0,0.35);max-width:34rem;line-height:1.4;`;
     toast.textContent = message;
     container.appendChild(toast);
 
-    setTimeout(() => toast.remove(), 4200);
+    setTimeout(() => toast.remove(), 4800);
   }
 
   function promptUpgrade(featureLabel, requiredPlan = 'Pro') {
@@ -368,10 +484,11 @@
       });
     }
 
-    window.addEventListener('owpd:license-changed', () => {
+    window.addEventListener('owpd:license-changed', async () => {
       renderLicenseUI();
       renderStats();
       renderGrid();
+      await refreshMissingPermissionsUI();
       if (state.activeDetailSiteId) {
         const currentSite = state.sites.find((s) => s.id === state.activeDetailSiteId);
         if (currentSite) {
@@ -395,6 +512,7 @@
           : [];
         renderStats();
         renderGrid();
+        refreshMissingPermissionsUI();
         if (state.activeDetailSiteId) {
           const updatedSite = state.sites.find((s) => s.id === state.activeDetailSiteId);
           if (updatedSite) {
@@ -436,6 +554,7 @@
     renderStats();
     renderGrid();
     renderGlobalBackupPill();
+    await refreshMissingPermissionsUI();
     handleDeepLink();
   });
 
@@ -448,7 +567,25 @@
       STORAGE_KEYS.NOTIFY_UPDATES,
     ]);
 
-    state.sites = Array.isArray(data[STORAGE_KEYS.SITES]) ? data[STORAGE_KEYS.SITES] : [];
+    const rawSites = Array.isArray(data[STORAGE_KEYS.SITES]) ? data[STORAGE_KEYS.SITES] : [];
+
+    // Einmalige Bereinigung alter installedPlugins-/installedThemes-Altlasten im Storage
+    let hadLegacyBlobs = false;
+    state.sites = rawSites.map((site) => {
+      if (!site || typeof site !== 'object') return site;
+      if ('installedPlugins' in site || 'installedThemes' in site) {
+        hadLegacyBlobs = true;
+        const cleaned = { ...site };
+        delete cleaned.installedPlugins;
+        delete cleaned.installedThemes;
+        return cleaned;
+      }
+      return site;
+    });
+
+    if (hadLegacyBlobs) {
+      await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
+    }
 
     state.prefs = {
       themeMode: data[STORAGE_KEYS.THEME_MODE] || DEFAULT_PREFS.themeMode,
@@ -619,6 +756,7 @@
             'success'
           );
           renderLicenseUI();
+          await refreshMissingPermissionsUI();
           chrome.runtime.sendMessage({ type: 'CHECK_ALL_SITES' });
         } else {
           showToast(res.message || 'Invalid license key.', 'error');
@@ -691,6 +829,7 @@
       if (sitesView) sitesView.hidden = false;
       if (settingsView) settingsView.hidden = true;
       renderGrid();
+      refreshMissingPermissionsUI();
     }
   }
 
@@ -872,7 +1011,6 @@
           updatedAt: Date.now(),
         };
 
-        // Aktuellen Storage-Stand frisch lesen, um Race-Conditions mit Background-Checks zu vermeiden
         const latestData = await storageGet([STORAGE_KEYS.SITES]);
         const currentSites = Array.isArray(latestData[STORAGE_KEYS.SITES]) ? latestData[STORAGE_KEYS.SITES] : state.sites;
 
@@ -890,8 +1028,12 @@
 
         state.sites = currentSites;
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
+        if (existing && existing.url && existing.url !== cleanUrl) {
+          await removeUnusedOriginPermission(existing.url, state.sites);
+        }
         renderStats();
         renderGrid();
+        await refreshMissingPermissionsUI();
         openSiteDetail(siteData, { tab: id ? state.activeDetailTab : 'overview' });
         showToast(t('save', 'Saved'), 'success');
         chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: finalId });
@@ -917,11 +1059,16 @@
         if (!confirm(t('confirmDelete', 'Really delete this installation?'))) return;
         const latestData = await storageGet([STORAGE_KEYS.SITES]);
         const currentSites = Array.isArray(latestData[STORAGE_KEYS.SITES]) ? latestData[STORAGE_KEYS.SITES] : state.sites;
+        const deletedSite = currentSites.find((s) => s.id === id);
         state.sites = currentSites.filter((s) => s.id !== id);
         await storageSet({ [STORAGE_KEYS.SITES]: state.sites });
+        if (deletedSite && deletedSite.url) {
+          await removeUnusedOriginPermission(deletedSite.url, state.sites);
+        }
         closeSiteDetail();
         renderStats();
         renderGrid();
+        await refreshMissingPermissionsUI();
         showToast(t('deleteSite', 'Delete installation'), 'info');
       });
     }
@@ -1432,17 +1579,17 @@
         ${
           !site.companionActive
             ? `<div style="font-size: 1.25rem; color: var(--text-muted);">
-                 ${escapeHtml(t('securityCompanionMissingHint', 'Connect OWPD Companion with an Application Password to run vulnerability scans.'))}
-               </div>`
+                ${escapeHtml(t('securityCompanionMissingHint', 'Connect OWPD Companion with an Application Password to run vulnerability scans.'))}
+              </div>`
             : items.length > 0
             ? `<div class="owpd-vuln-list">${vulnItemsHtml}</div>`
             : sec
             ? `<div style="color: var(--success); font-size: 1.3rem;">
-                 ✓ ${escapeHtml(t('securityAllCleanMsg', 'No known vulnerabilities found in Core, Plugins, or Themes (Source: WPVulnerability).'))}
-               </div>`
+                ✓ ${escapeHtml(t('securityAllCleanMsg', 'No known vulnerabilities found in Core, Plugins, or Themes (Source: WPVulnerability).'))}
+              </div>`
             : `<div style="font-size: 1.25rem; color: var(--text-muted);">
-                 ${escapeHtml(t('securityReadyHint', 'Click "Scan now" to check installed components against WPVulnerability.'))}
-               </div>`
+                ${escapeHtml(t('securityReadyHint', 'Click "Scan now" to check installed components against WPVulnerability.'))}
+              </div>`
         }
       </div>
     `;
@@ -1529,8 +1676,8 @@
         ${
           !hasAuth
             ? `<div style="margin-top: 1rem; font-size: 1.2rem; color: var(--text-muted);">
-                 ${escapeHtml(t('backupAuthHint', 'Enter WP Username & Application Password to start backups.'))}
-               </div>`
+                ${escapeHtml(t('backupAuthHint', 'Enter WP Username & Application Password to start backups.'))}
+              </div>`
             : ''
         }
 
@@ -1782,7 +1929,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Export / Import JSON (ohne Klartext-Passwörter & mit Schema-Validierung)
+  // Export / Import JSON (Merge-Erhalt bestehender Passwörter & Limit-Warnung)
   // ---------------------------------------------------------------------------
 
   function sanitizeImportedSite(raw, idx) {
@@ -1807,7 +1954,7 @@
       category: String(raw.category || '').slice(0, 80),
       url: cleanUrl,
       username: String(raw.username || '').slice(0, 120),
-      appPassword: '', // Zugangsdaten werden beim Export bewusst nicht im Klartext gespeichert
+      appPassword: '',
       notes: String(raw.notes || '').slice(0, 2000),
       createdAt: Number(raw.createdAt) || Date.now(),
       updatedAt: Date.now(),
@@ -1862,13 +2009,54 @@
             throw new Error(t('invalidFormat', 'Invalid JSON format'));
           }
 
-          const maxAllowed = getMaxSites();
-          const validSites = rawList
+          const allValidSites = rawList
             .map((item, idx) => sanitizeImportedSite(item, idx))
-            .filter(Boolean)
-            .slice(0, maxAllowed);
+            .filter(Boolean);
 
-          state.sites = validSites;
+          const maxAllowed = getMaxSites();
+          const skippedCount = Math.max(0, allValidSites.length - maxAllowed);
+          const boundedSites = allValidSites.slice(0, maxAllowed);
+
+          // Bestehende Sites per ID oder normalisierter URL abgleichen, um appPassword & Live-Status zu erhalten
+          const latestData = await storageGet([STORAGE_KEYS.SITES]);
+          const existingList = Array.isArray(latestData[STORAGE_KEYS.SITES])
+            ? latestData[STORAGE_KEYS.SITES]
+            : state.sites;
+
+          const byId = new Map(existingList.map((s) => [s.id, s]));
+          const byUrl = new Map(
+            existingList.map((s) => [String(s.url || '').replace(/\/+$/, '').toLowerCase(), s])
+          );
+
+          const mergedSites = boundedSites.map((imp) => {
+            const urlKey = imp.url.replace(/\/+$/, '').toLowerCase();
+            const match = byId.get(imp.id) || byUrl.get(urlKey) || null;
+            if (!match) {
+              return imp;
+            }
+            const keepPassword =
+              match.appPassword &&
+              (!imp.username || !match.username || imp.username === match.username);
+
+            return {
+              ...match,
+              ...imp,
+              id: match.id || imp.id,
+              username: imp.username || match.username || '',
+              appPassword: keepPassword ? match.appPassword : '',
+              createdAt: match.createdAt || imp.createdAt,
+              updatedAt: Date.now(),
+            };
+          });
+
+          // Berechtigungen für nicht mehr enthaltene Origins aufräumen
+          for (const oldSite of existingList) {
+            if (oldSite && oldSite.url) {
+              await removeUnusedOriginPermission(oldSite.url, mergedSites);
+            }
+          }
+
+          state.sites = mergedSites;
 
           if (parsed && !Array.isArray(parsed) && parsed.prefs && typeof parsed.prefs === 'object') {
             const allowedThemes = ['system', 'light', 'dark'];
@@ -1902,10 +2090,26 @@
           syncThemeAndAccentUI();
           renderStats();
           renderGrid();
-          showToast(
-            t('importSuccess', '$1 installations imported.', [state.sites.length]),
-            'success'
-          );
+
+          const missingOrigins = await getMissingOriginPatterns(state.sites);
+          renderPermissionPromptBanner(missingOrigins);
+
+          if (skippedCount > 0) {
+            showToast(
+              t(
+                'importLimitWarning',
+                'Warnung: $1 von $2 Installationen importiert ($3 wegen Plan-Limit von $4 ausgelassen).',
+                [state.sites.length, allValidSites.length, skippedCount, maxAllowed]
+              ),
+              'warning'
+            );
+          } else {
+            showToast(
+              t('importSuccess', '$1 installations imported.', [state.sites.length]),
+              'success'
+            );
+          }
+
           chrome.runtime.sendMessage({ type: 'CHECK_ALL_SITES' });
         } catch (err) {
           showToast(
