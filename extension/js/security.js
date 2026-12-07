@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.3-beta
+ * Version: 0.6.4-beta
  */
 
 (function (global) {
@@ -12,7 +12,12 @@
   const API_BASE = 'https://api.wpvulnerability.net';
   const CACHE_KEY = 'vulnCache';
   const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 Stunden Cache pro Slug
+  const ERROR_CACHE_TTL_MS = 15 * 60 * 1000; // 15 Minuten Negativ-Cache bei API-/Netzwerkfehlern
   const REQUEST_TIMEOUT_MS = 10000;
+  const MAX_CONCURRENT_REQUESTS = 5;
+  const ALLOWED_OPERATORS = new Set(['gt', 'gte', 'lt', 'lte', 'eq']);
+
+  let cacheWriteQueue = Promise.resolve();
 
   function storageGet(keys) {
     return new Promise((resolve) => {
@@ -24,6 +29,65 @@
     return new Promise((resolve) => {
       chrome.storage.local.set(obj, () => resolve());
     });
+  }
+
+  /**
+   * Serialisiert Read-Modify-Write auf vulnCache, damit parallele Site-Scans
+   * ihre Cache-Einträge nicht gegenseitig überschreiben.
+   */
+  function persistCacheUpdates(updates) {
+    const entries = Object.entries(updates || {});
+    if (entries.length === 0) return Promise.resolve();
+
+    cacheWriteQueue = cacheWriteQueue
+      .then(async () => {
+        const store = await storageGet([CACHE_KEY]);
+        const currentCache =
+          store[CACHE_KEY] && typeof store[CACHE_KEY] === 'object' ? { ...store[CACHE_KEY] } : {};
+
+        for (const [key, val] of entries) {
+          currentCache[key] = val;
+        }
+
+        const now = Date.now();
+        for (const key of Object.keys(currentCache)) {
+          const entry = currentCache[key];
+          const ttl = entry?.isError ? ERROR_CACHE_TTL_MS : CACHE_TTL_MS * 2;
+          if (now - (entry?.ts || 0) > ttl) {
+            delete currentCache[key];
+          }
+        }
+
+        await storageSet({ [CACHE_KEY]: currentCache });
+      })
+      .catch(() => {});
+
+    return cacheWriteQueue;
+  }
+
+  /**
+   * Führt Aufgaben mit begrenzter Parallelität aus.
+   */
+  async function mapWithConcurrency(items, limit, workerFn) {
+    if (!Array.isArray(items) || items.length === 0) return [];
+    const results = new Array(items.length);
+    let nextIndex = 0;
+
+    async function worker() {
+      while (true) {
+        const idx = nextIndex++;
+        if (idx >= items.length) break;
+        results[idx] = await workerFn(items[idx], idx);
+      }
+    }
+
+    const workers = [];
+    const poolSize = Math.min(limit, items.length);
+    for (let i = 0; i < poolSize; i++) {
+      workers.push(worker());
+    }
+    await Promise.all(workers);
+    return results;
   }
 
   /**
@@ -47,33 +111,47 @@
     return 0;
   }
 
+  function evaluateOperator(installedVersion, targetVersion, operator) {
+    if (!ALLOWED_OPERATORS.has(operator)) return false;
+    const cmp = compareVersions(installedVersion, targetVersion);
+    if (operator === 'gt') return cmp > 0;
+    if (operator === 'gte') return cmp >= 0;
+    if (operator === 'lt') return cmp < 0;
+    if (operator === 'lte') return cmp <= 0;
+    if (operator === 'eq') return cmp === 0;
+    return false;
+  }
+
   /**
-   * Prüft, ob die installierte Version laut WPVulnerability Operator-Regel betroffen ist.
+   * Prüft strikt, ob die installierte Version laut WPVulnerability Operator-Regel betroffen ist.
    */
   function isVersionAffected(installedVersion, operatorObj) {
-    if (!installedVersion || !operatorObj) return false;
+    if (!installedVersion || !operatorObj || typeof operatorObj !== 'object') return false;
 
-    const minVer = operatorObj.min_version || '';
-    const minOp = operatorObj.min_operator || '';
-    const maxVer = operatorObj.max_version || '';
-    const maxOp = operatorObj.max_operator || '';
+    const minVer = String(operatorObj.min_version || '').trim();
+    const minOp = String(operatorObj.min_operator || '').trim().toLowerCase();
+    const maxVer = String(operatorObj.max_version || '').trim();
+    const maxOp = String(operatorObj.max_operator || '').trim().toLowerCase();
+    const isUnfixed = operatorObj.unfixed === '1' || operatorObj.unfixed === 1 || operatorObj.unfixed === true;
+
+    let hasValidBound = false;
 
     if (minVer && minOp) {
-      const cmpMin = compareVersions(installedVersion, minVer);
-      if (minOp === 'gt' && !(cmpMin > 0)) return false;
-      if (minOp === 'gte' && !(cmpMin >= 0)) return false;
-      if (minOp === 'eq' && cmpMin !== 0) return false;
+      if (!ALLOWED_OPERATORS.has(minOp)) return false;
+      if (!evaluateOperator(installedVersion, minVer, minOp)) return false;
+      hasValidBound = true;
     }
 
     if (maxVer && maxOp) {
-      const cmpMax = compareVersions(installedVersion, maxVer);
-      if (maxOp === 'lt' && !(cmpMax < 0)) return false;
-      if (maxOp === 'lte' && !(cmpMax <= 0)) return false;
-      if (maxOp === 'eq' && cmpMax !== 0) return false;
+      if (!ALLOWED_OPERATORS.has(maxOp)) return false;
+      if (!evaluateOperator(installedVersion, maxVer, maxOp)) return false;
+      hasValidBound = true;
     }
 
-    // Falls weder min noch max definiert ist, gilt die Lücke als ungepatcht
-    return Boolean((minVer && minOp) || (maxVer && maxOp) || operatorObj.unfixed === '1' || operatorObj.unfixed === 1);
+    if (hasValidBound) return true;
+
+    // Nur wenn explizit unfixed ohne widersprüchliche Versionsgrenzen gesetzt ist
+    return Boolean(!minVer && !maxVer && isUnfixed);
   }
 
   function classifySeverity(cvssScore) {
@@ -85,11 +163,29 @@
     return 'low';
   }
 
-  async function fetchApiEndpoint(path, cacheMap, forceRefresh = false) {
+  function sanitizeAdvisoryUrl(rawUrl, fallbackUrl) {
+    const candidate = String(rawUrl || '').trim();
+    if (!candidate) return fallbackUrl;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'https:') {
+        return parsed.href;
+      }
+    } catch {
+      // Fallback verwenden
+    }
+    return fallbackUrl;
+  }
+
+  async function fetchApiEndpoint(path, initialCacheMap, pendingCacheUpdates, forceRefresh = false) {
     const now = Date.now();
-    const cached = cacheMap[path];
-    if (!forceRefresh && cached && now - cached.ts < CACHE_TTL_MS) {
-      return cached.data;
+    const cached = pendingCacheUpdates[path] || initialCacheMap[path];
+
+    if (!forceRefresh && cached) {
+      const ttl = cached.isError ? ERROR_CACHE_TTL_MS : CACHE_TTL_MS;
+      if (now - cached.ts < ttl) {
+        return cached.data;
+      }
     }
 
     try {
@@ -102,19 +198,31 @@
       clearTimeout(timer);
 
       if (!res.ok) {
-        // 404 bedeutet in WPVulnerability oft: kein Eintrag bekannt -> leeres Ergebnis cachen
         if (res.status === 404) {
-          cacheMap[path] = { ts: now, data: null };
+          // 404 bedeutet in WPVulnerability: kein Eintrag bekannt
+          pendingCacheUpdates[path] = { ts: now, data: null, isError: false };
+          return null;
         }
-        return null;
+        // Fehlerantworten negativ cachen, damit die API bei Störungen nicht geflutet wird
+        pendingCacheUpdates[path] = {
+          ts: now,
+          data: cached && !cached.isError ? cached.data : null,
+          isError: true,
+        };
+        return cached && !cached.isError ? cached.data : null;
       }
 
       const json = await res.json();
       const payload = json && json.data ? json.data : json;
-      cacheMap[path] = { ts: now, data: payload };
+      pendingCacheUpdates[path] = { ts: now, data: payload, isError: false };
       return payload;
-    } catch (_) {
-      return cached ? cached.data : null;
+    } catch {
+      pendingCacheUpdates[path] = {
+        ts: now,
+        data: cached && !cached.isError ? cached.data : null,
+        isError: true,
+      };
+      return cached && !cached.isError ? cached.data : null;
     }
   }
 
@@ -123,37 +231,38 @@
       return [];
     }
 
+    const fallbackAdvisoryUrl = `https://www.wpvulnerability.com/${componentType}/${encodeURIComponent(componentSlug)}/`;
     const findings = [];
+
     for (const vuln of apiData.vulnerability) {
       const operator = vuln.operator || {};
       if (!isVersionAffected(installedVersion, operator)) {
         continue;
       }
 
-      // CVSS extrahieren
       let cvssScore = null;
       if (vuln.impact && vuln.impact.cvss && vuln.impact.cvss.score) {
         cvssScore = Number(vuln.impact.cvss.score);
       }
 
-      // CVE IDs & Advisory URL extrahieren
       const cves = [];
-      let advisoryUrl = '';
+      let rawAdvisoryUrl = '';
       if (Array.isArray(vuln.source)) {
         for (const src of vuln.source) {
           if (src.id && String(src.id).toUpperCase().startsWith('CVE-')) {
             cves.push(String(src.id).toUpperCase());
           }
-          if (!advisoryUrl && src.link) {
-            advisoryUrl = src.link;
+          if (!rawAdvisoryUrl && src.link) {
+            rawAdvisoryUrl = src.link;
           }
         }
       }
 
+      const isUnfixed = operator.unfixed === '1' || operator.unfixed === 1 || operator.unfixed === true;
       const fixedVersion =
         operator.max_operator === 'lt' && operator.max_version
           ? operator.max_version
-          : operator.unfixed === '1' || operator.unfixed === 1
+          : isUnfixed
           ? ''
           : operator.max_version || '';
 
@@ -164,13 +273,13 @@
         componentName: componentName || componentSlug,
         installedVersion: installedVersion,
         fixedVersion: fixedVersion,
-        unfixed: Boolean(operator.unfixed === '1' || operator.unfixed === 1 || !fixedVersion),
+        unfixed: Boolean(isUnfixed || !fixedVersion),
         title: vuln.name || `${componentName} Vulnerability`,
-        description: vuln.description || '',
+        description: String(vuln.description || '').slice(0, 400),
         cvss: Number.isFinite(cvssScore) ? cvssScore : null,
         severity: classifySeverity(cvssScore),
         cves: [...new Set(cves)],
-        advisoryUrl: advisoryUrl || `https://www.wpvulnerability.com/${componentType}/${encodeURIComponent(componentSlug)}/`,
+        advisoryUrl: sanitizeAdvisoryUrl(rawAdvisoryUrl, fallbackAdvisoryUrl),
       });
     }
 
@@ -188,19 +297,20 @@
     }
 
     const store = await storageGet([CACHE_KEY]);
-    const cacheMap = store[CACHE_KEY] && typeof store[CACHE_KEY] === 'object' ? { ...store[CACHE_KEY] } : {};
+    const initialCacheMap =
+      store[CACHE_KEY] && typeof store[CACHE_KEY] === 'object' ? store[CACHE_KEY] : {};
+    const pendingCacheUpdates = {};
 
-    const allFindings = [];
+    const tasks = [
+      {
+        path: `/core/${encodeURIComponent(site.wpVersion)}/`,
+        type: 'core',
+        name: 'WordPress Core',
+        slug: 'wordpress',
+        version: site.wpVersion,
+      },
+    ];
 
-    // 1. WordPress Core prüfen
-    const coreData = await fetchApiEndpoint(`/core/${encodeURIComponent(site.wpVersion)}/`, cacheMap, forceRefresh);
-    if (coreData) {
-      allFindings.push(
-        ...extractVulnerabilities(coreData, 'core', 'WordPress Core', 'wordpress', site.wpVersion)
-      );
-    }
-
-    // 2. Plugins prüfen (Fallback auf pluginsUpdates, falls Companion noch < 0.6.2-beta)
     const pluginsToCheck =
       Array.isArray(site.installedPlugins) && site.installedPlugins.length > 0
         ? site.installedPlugins
@@ -208,15 +318,17 @@
         ? site.pluginsUpdates.filter((p) => p.slug)
         : [];
 
-    const pluginPromises = pluginsToCheck
-      .filter((p) => p.slug && p.version)
-      .map(async (plugin) => {
-        const pData = await fetchApiEndpoint(`/plugin/${encodeURIComponent(plugin.slug)}/`, cacheMap, forceRefresh);
-        if (!pData) return [];
-        return extractVulnerabilities(pData, 'plugin', plugin.name || plugin.slug, plugin.slug, plugin.version);
+    for (const plugin of pluginsToCheck) {
+      if (!plugin.slug || !plugin.version) continue;
+      tasks.push({
+        path: `/plugin/${encodeURIComponent(plugin.slug)}/`,
+        type: 'plugin',
+        name: plugin.name || plugin.slug,
+        slug: plugin.slug,
+        version: plugin.version,
       });
+    }
 
-    // 3. Themes prüfen
     const themesToCheck =
       Array.isArray(site.installedThemes) && site.installedThemes.length > 0
         ? site.installedThemes
@@ -224,27 +336,31 @@
         ? site.themesUpdates.filter((t) => t.slug)
         : [];
 
-    const themePromises = themesToCheck
-      .filter((th) => th.slug && th.version)
-      .map(async (theme) => {
-        const tData = await fetchApiEndpoint(`/theme/${encodeURIComponent(theme.slug)}/`, cacheMap, forceRefresh);
-        if (!tData) return [];
-        return extractVulnerabilities(tData, 'theme', theme.name || theme.slug, theme.slug, theme.version);
+    for (const theme of themesToCheck) {
+      if (!theme.slug || !theme.version) continue;
+      tasks.push({
+        path: `/theme/${encodeURIComponent(theme.slug)}/`,
+        type: 'theme',
+        name: theme.name || theme.slug,
+        slug: theme.slug,
+        version: theme.version,
       });
-
-    const nestedResults = await Promise.all([...pluginPromises, ...themePromises]);
-    for (const list of nestedResults) {
-      allFindings.push(...list);
     }
 
-    // Abgelaufene Cache-Einträge bereinigen & speichern
-    const now = Date.now();
-    for (const key of Object.keys(cacheMap)) {
-      if (now - (cacheMap[key]?.ts || 0) > CACHE_TTL_MS * 2) {
-        delete cacheMap[key];
-      }
-    }
-    await storageSet({ [CACHE_KEY]: cacheMap });
+    const nestedResults = await mapWithConcurrency(tasks, MAX_CONCURRENT_REQUESTS, async (task) => {
+      const apiData = await fetchApiEndpoint(
+        task.path,
+        initialCacheMap,
+        pendingCacheUpdates,
+        forceRefresh
+      );
+      if (!apiData) return [];
+      return extractVulnerabilities(apiData, task.type, task.name, task.slug, task.version);
+    });
+
+    await persistCacheUpdates(pendingCacheUpdates);
+
+    const allFindings = nestedResults.flat();
 
     // Nach Schweregrad & CVSS sortieren
     const severityOrder = { critical: 4, high: 3, medium: 2, low: 1 };
@@ -280,5 +396,6 @@
   global.OWPDSecurity = {
     scanSite,
     compareVersions,
+    isVersionAffected,
   };
 })(typeof self !== 'undefined' ? self : window);
