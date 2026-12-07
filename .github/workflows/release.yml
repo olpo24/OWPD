@@ -24,14 +24,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
 
       - name: Validate version input
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ ! "${{ inputs.version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
-            echo "Fehler: Ungültige Versionsnummer '${{ inputs.version }}'. Erwartet wird z. B. 0.5.10-beta oder 1.0.0"
+          if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+            echo "Fehler: Ungültige Versionsnummer '${INPUT_VERSION}'. Erwartet wird z. B. 0.5.10-beta oder 1.0.0"
             exit 1
           fi
 
@@ -140,7 +142,7 @@ jobs:
                   data = json.loads(clean_text)
                   if "_meta" in data and isinstance(data["_meta"], dict):
                       data["_meta"]["message"] = re.sub(r"(Version:\s*)[^|\"\x27]+", rf"\g<1>{full_ver} ", data["_meta"]["message"]).strip()
-                      msg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                  msg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
           manifest_path = pathlib.Path("extension/manifest.json")
           if manifest_path.exists():
@@ -157,25 +159,30 @@ jobs:
           '
 
       - name: Commit bumped versions, changelogs & push Tag
+        env:
+          FULL_VERSION: ${{ steps.meta.outputs.full_version }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [[ -n $(git status -s) ]]; then
             git add .
-            git commit -m "chore(release): bump version & changelog to ${{ steps.meta.outputs.full_version }}"
+            git commit -m "chore(release): bump version & changelog to ${FULL_VERSION}"
           fi
-          git tag -f "${{ steps.meta.outputs.tag }}"
+          git tag -f "${RELEASE_TAG}"
           git push origin HEAD:main
-          git push origin "${{ steps.meta.outputs.tag }}" --force
+          git push origin "${RELEASE_TAG}" --force
 
       - name: Package Extension & Companion ZIPs
+        env:
+          FULL_VERSION: ${{ steps.meta.outputs.full_version }}
         run: |
           mkdir -p dist
-          (cd extension && zip -r "../dist/owpd-extension-${{ steps.meta.outputs.full_version }}.zip" .)
-          zip -r "dist/owpd-companion-${{ steps.meta.outputs.full_version }}.zip" companion-plugin/
+          (cd extension && zip -r "../dist/owpd-extension-${FULL_VERSION}.zip" .)
+          zip -r "dist/owpd-companion-${FULL_VERSION}.zip" companion-plugin/
 
       - name: Create GitHub Release with Changelog & ZIPs
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@01570a1f3915667282be941b4e14873e302612b1 # v2.6.1
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "OWPD ${{ steps.meta.outputs.full_version }}"
@@ -191,9 +198,10 @@ jobs:
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
-          ZIP_FILE: "dist/owpd-extension-${{ steps.meta.outputs.full_version }}.zip"
+          FULL_VERSION: ${{ steps.meta.outputs.full_version }}
         run: |
           set -e
+          ZIP_FILE="dist/owpd-extension-${FULL_VERSION}.zip"
           ACCESS_TOKEN=$(curl -s -X POST "https://oauth2.googleapis.com/token" \
             -d "client_id=${CHROME_CLIENT_ID}" \
             -d "client_secret=${CHROME_CLIENT_SECRET}" \
