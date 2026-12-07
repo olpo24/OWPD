@@ -182,7 +182,7 @@ jobs:
           zip -r "dist/owpd-companion-${FULL_VERSION}.zip" companion-plugin/
 
       - name: Create GitHub Release with Changelog & ZIPs
-        uses: softprops/action-gh-release@01570a1f3915667282be941b4e14873e302612b1 # v2.6.1
+        uses: softprops/action-gh-release@v2 # v2.6.1
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "OWPD ${{ steps.meta.outputs.full_version }}"
