@@ -3,12 +3,13 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.3-beta
+ * Version: 0.6.5-beta
  */
 
 importScripts('/js/license.js', '/js/security.js');
 
 const BADGE_STYLE = 'dot';
+const CHECK_CONCURRENCY = 4;
 
 const ACCENT_BADGE_COLORS = {
   'carbon-orange': '#e8501f',
@@ -20,6 +21,7 @@ const ACCENT_BADGE_COLORS = {
 };
 
 const notificationSiteMap = new Map();
+let activeCheckAllPromise = null;
 
 function msg(key, substitutions = []) {
   return chrome.i18n.getMessage(key, substitutions) || key;
@@ -37,7 +39,7 @@ async function ensureAlarms() {
 
   const licenseCheck = await chrome.alarms.get('owpdLicenseRevalidate');
   if (!licenseCheck) {
-    chrome.alarms.create('owpdLicenseRevalidate', { periodInMinutes: 720 }); // Alle 12 Stunden
+    chrome.alarms.create('owpdLicenseRevalidate', { periodInMinutes: 720 });
   }
 }
 
@@ -133,8 +135,47 @@ function hasProAccess() {
   return Boolean(self.OWPDLicense && typeof self.OWPDLicense.hasPro === 'function' && self.OWPDLicense.hasPro());
 }
 
+function compactSecurityResult(sec) {
+  if (!sec || typeof sec !== 'object') return sec;
+  return {
+    ...sec,
+    items: Array.isArray(sec.items)
+      ? sec.items.map((item) => ({
+          ...item,
+          description: item.description ? String(item.description).slice(0, 320) : '',
+        }))
+      : [],
+  };
+}
+
 /**
- * 1-Click Admin Login (in Free, Pro und Ultimate verfügbar).
+ * Mergt frische Status-Felder pro Site-ID auf den aktuellen Storage-Stand,
+ * damit parallele Bearbeitungen durch den Nutzer nicht überschrieben werden.
+ */
+async function mergeSiteStatusesIntoStorage(statusMap) {
+  const { sites: latestSites = [] } = await chrome.storage.local.get('sites');
+  const merged = latestSites.map((current) => {
+    const patch = statusMap.get(current.id);
+    if (!patch) return current;
+    return {
+      ...current,
+      ...patch,
+      // Benutzer-Konfiguration niemals mit veralteten Werten überschreiben
+      name: current.name,
+      category: current.category,
+      url: current.url,
+      username: current.username,
+      appPassword: current.appPassword,
+      notes: current.notes,
+    };
+  });
+
+  await chrome.storage.local.set({ sites: merged });
+  return merged;
+}
+
+/**
+ * 1-Click Admin Login
  */
 async function executeOneClickLogin(siteId) {
   const { sites = [] } = await chrome.storage.local.get('sites');
@@ -232,7 +273,6 @@ async function evaluateSiteNotifications(previousSite, updatedSite, prefs) {
     });
   }
 
-  // Pro/Ultimate Security-Alert bei neu entdeckten Sicherheitslücken
   if (hasProAccess() && updatedSite.security && updatedSite.security.counts) {
     const prevVulns = previousSite.security?.counts?.total || 0;
     const nextVulns = updatedSite.security.counts.total || 0;
@@ -257,7 +297,7 @@ async function evaluateSiteNotifications(previousSite, updatedSite, prefs) {
   }
 }
 
-async function fetchSiteStatus(site) {
+async function fetchSiteStatusPatch(site) {
   const cleanUrl = site.url.replace(/\/$/, '');
   const hasAuth = Boolean(site.username && site.appPassword);
   const endpoint = hasAuth ? `${cleanUrl}/wp-json/owpd/v1/status` : `${cleanUrl}/wp-json/`;
@@ -277,7 +317,6 @@ async function fetchSiteStatus(site) {
 
     if (!response.ok) {
       return {
-        ...site,
         status: response.status === 401 || response.status === 403 ? 'auth_error' : 'error',
         httpCode: response.status,
         lastChecked: Date.now(),
@@ -287,8 +326,18 @@ async function fetchSiteStatus(site) {
     const data = await response.json();
 
     if (hasAuth) {
-      const nextSite = {
+      const scanContext = {
         ...site,
+        status: 'online',
+        httpCode: 200,
+        companionActive: true,
+        wpVersion: data.wp_version || '',
+        phpVersion: data.php_version || '',
+        installedPlugins: Array.isArray(data.installed_plugins) ? data.installed_plugins : [],
+        installedThemes: Array.isArray(data.installed_themes) ? data.installed_themes : [],
+      };
+
+      const statusPatch = {
         status: 'online',
         httpCode: 200,
         companionActive: true,
@@ -298,10 +347,8 @@ async function fetchSiteStatus(site) {
         newWpVersion: data.new_wp_version || '',
         pluginsCount: Number(data.plugins_count || 0),
         pluginsUpdates: Array.isArray(data.plugins_updates) ? data.plugins_updates : [],
-        installedPlugins: Array.isArray(data.installed_plugins) ? data.installed_plugins : [],
         themesCount: Number(data.themes_count || 0),
         themesUpdates: Array.isArray(data.themes_updates) ? data.themes_updates : [],
-        installedThemes: Array.isArray(data.installed_themes) ? data.installed_themes : [],
         translationsCount: Number(data.translations_count || 0),
         translationsUpdates: Array.isArray(data.translations_updates) ? data.translations_updates : [],
         bricksActive: Boolean(data.bricks_active),
@@ -309,19 +356,17 @@ async function fetchSiteStatus(site) {
         lastChecked: Date.now(),
       };
 
-      // Automatischer WPVulnerability-Scan für Pro & Ultimate
       if (hasProAccess() && self.OWPDSecurity) {
-        const securityResult = await self.OWPDSecurity.scanSite(nextSite, { forceRefresh: false });
+        const securityResult = await self.OWPDSecurity.scanSite(scanContext, { forceRefresh: false });
         if (securityResult) {
-          nextSite.security = securityResult;
+          statusPatch.security = compactSecurityResult(securityResult);
         }
       }
 
-      return nextSite;
+      return statusPatch;
     }
 
     return {
-      ...site,
       status: 'online',
       httpCode: 200,
       companionActive: false,
@@ -329,7 +374,6 @@ async function fetchSiteStatus(site) {
     };
   } catch (err) {
     return {
-      ...site,
       status: 'offline',
       httpCode: 0,
       lastChecked: Date.now(),
@@ -346,21 +390,42 @@ async function scanSingleSiteSecurityById(siteId, forceRefresh = true) {
   }
 
   const { sites = [], accentColor } = await chrome.storage.local.get(['sites', 'accentColor']);
-  const idx = sites.findIndex((s) => s.id === siteId);
-  if (idx === -1) return { ok: false, error: 'SITE_NOT_FOUND' };
+  const targetSite = sites.find((s) => s.id === siteId);
+  if (!targetSite) return { ok: false, error: 'SITE_NOT_FOUND' };
+  if (!targetSite.companionActive) return { ok: false, error: 'COMPANION_REQUIRED' };
 
-  const targetSite = { ...sites[idx] };
-  if (!targetSite.companionActive) {
-    return { ok: false, error: 'COMPANION_REQUIRED' };
+  // Aktuelle Plugin-/Theme-Listen frisch vom Companion holen
+  const cleanUrl = targetSite.url.replace(/\/$/, '');
+  const token = btoa(`${targetSite.username}:${targetSite.appPassword}`);
+  const statusRes = await fetch(`${cleanUrl}/wp-json/owpd/v1/status`, {
+    headers: {
+      Authorization: `Basic ${token}`,
+      'X-OWPD-Authorization': `Basic ${token}`,
+      Accept: 'application/json',
+    },
+  });
+
+  if (!statusRes.ok) {
+    return { ok: false, error: `HTTP_${statusRes.status}` };
   }
 
-  const securityResult = await self.OWPDSecurity.scanSite(targetSite, { forceRefresh });
-  targetSite.security = securityResult;
-  sites[idx] = targetSite;
+  const statusData = await statusRes.json();
+  const scanTarget = {
+    ...targetSite,
+    wpVersion: statusData.wp_version || targetSite.wpVersion || '',
+    installedPlugins: Array.isArray(statusData.installed_plugins) ? statusData.installed_plugins : [],
+    installedThemes: Array.isArray(statusData.installed_themes) ? statusData.installed_themes : [],
+  };
 
-  await chrome.storage.local.set({ sites });
-  await updateExtensionBadge(sites, accentColor);
-  return { ok: true, site: targetSite };
+  const securityResult = await self.OWPDSecurity.scanSite(scanTarget, { forceRefresh });
+  const compacted = compactSecurityResult(securityResult);
+
+  const statusMap = new Map([[siteId, { security: compacted }]]);
+  const mergedSites = await mergeSiteStatusesIntoStorage(statusMap);
+  const updatedSite = mergedSites.find((s) => s.id === siteId) || { ...targetSite, security: compacted };
+
+  await updateExtensionBadge(mergedSites, accentColor);
+  return { ok: true, site: updatedSite };
 }
 
 async function checkSingleSiteById(siteId) {
@@ -375,42 +440,71 @@ async function checkSingleSiteById(siteId) {
     notifyUpdates = true,
   } = await chrome.storage.local.get(['sites', 'accentColor', 'notifyOffline', 'notifyUpdates']);
 
-  const idx = sites.findIndex((s) => s.id === siteId);
-  if (idx === -1) return null;
+  const previousSite = sites.find((s) => s.id === siteId);
+  if (!previousSite) return null;
 
-  const previousSite = { ...sites[idx] };
-  const updatedSite = await fetchSiteStatus(previousSite);
-  sites[idx] = updatedSite;
+  const statusPatch = await fetchSiteStatusPatch(previousSite);
+  const previewUpdated = { ...previousSite, ...statusPatch };
 
-  await chrome.storage.local.set({ sites });
-  await evaluateSiteNotifications(previousSite, updatedSite, { notifyOffline, notifyUpdates });
-  await updateExtensionBadge(sites, accentColor);
-  return updatedSite;
+  const statusMap = new Map([[siteId, statusPatch]]);
+  const mergedSites = await mergeSiteStatusesIntoStorage(statusMap);
+  const finalSite = mergedSites.find((s) => s.id === siteId) || previewUpdated;
+
+  await evaluateSiteNotifications(previousSite, finalSite, { notifyOffline, notifyUpdates });
+  await updateExtensionBadge(mergedSites, accentColor);
+  return finalSite;
 }
 
 async function checkAllStoredSites() {
-  if (self.OWPDLicense) {
-    await self.OWPDLicense.init();
+  if (activeCheckAllPromise) {
+    return activeCheckAllPromise;
   }
 
-  const {
-    sites = [],
-    accentColor,
-    notifyOffline = true,
-    notifyUpdates = true,
-  } = await chrome.storage.local.get(['sites', 'accentColor', 'notifyOffline', 'notifyUpdates']);
+  activeCheckAllPromise = (async () => {
+    try {
+      if (self.OWPDLicense) {
+        await self.OWPDLicense.init();
+      }
 
-  const updated = [];
-  for (const site of sites) {
-    const previousSite = { ...site };
-    const nextSite = await fetchSiteStatus(previousSite);
-    updated.push(nextSite);
-    await evaluateSiteNotifications(previousSite, nextSite, { notifyOffline, notifyUpdates });
-  }
+      const {
+        sites = [],
+        accentColor,
+        notifyOffline = true,
+        notifyUpdates = true,
+      } = await chrome.storage.local.get(['sites', 'accentColor', 'notifyOffline', 'notifyUpdates']);
 
-  await chrome.storage.local.set({ sites: updated });
-  await updateExtensionBadge(updated, accentColor);
-  return updated;
+      if (sites.length === 0) {
+        await updateExtensionBadge([], accentColor);
+        return [];
+      }
+
+      const statusMap = new Map();
+      let cursor = 0;
+
+      const worker = async () => {
+        while (cursor < sites.length) {
+          const currentIndex = cursor++;
+          const previousSite = { ...sites[currentIndex] };
+          const patch = await fetchSiteStatusPatch(previousSite);
+          statusMap.set(previousSite.id, patch);
+
+          const previewUpdated = { ...previousSite, ...patch };
+          await evaluateSiteNotifications(previousSite, previewUpdated, { notifyOffline, notifyUpdates });
+        }
+      };
+
+      const workerCount = Math.min(CHECK_CONCURRENCY, sites.length);
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+      const mergedSites = await mergeSiteStatusesIntoStorage(statusMap);
+      await updateExtensionBadge(mergedSites, accentColor);
+      return mergedSites;
+    } finally {
+      activeCheckAllPromise = null;
+    }
+  })();
+
+  return activeCheckAllPromise;
 }
 
 async function updateExtensionBadge(sites, accentColor = 'carbon-orange') {
