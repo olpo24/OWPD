@@ -1,5 +1,48 @@
 [
   {
+    "version": "0.6.4-beta",
+    "date": "2026-12-07",
+    "prerelease": true,
+    "changes": {
+      "added": [],
+      "improved": [
+        "Update release.yml",
+        "Update release workflow for version handling and tags",
+        "Update dashboard.js",
+        "Enhance fetch calls with timeout and error handling",
+        "Update permission callbacks for backup routes",
+        "Enhance backup functionality and security checks",
+        "Refactor login token handling with hash and lock",
+        "Enhance IP-based rate limiting and auth functions",
+        "Bump version to 0.6.4-beta and enhance caching",
+        "Enhance code highlighting and rendering efficiency",
+        "Bump version to 0.6.4-beta and update caching logic",
+        "Update sidepanel.js",
+        "Update version and enhance site status handling",
+        "Bump version to 0.6.5-beta and enhance URL handling",
+        "Update manifest.json",
+        "Update login token expiration and deletion logic",
+        "Bump version to 0.6.5-beta and update checks",
+        "Enhance authentication with rate limiting and request checks",
+        "Update backup.php for version 0.6.5-beta",
+        "Add new messages for sidebar and detail navigation",
+        "Update messages.json",
+        "Update filemanager.js",
+        "Update dashboard.js",
+        "Update style.css",
+        "Update dashboard.html",
+        "Update version and add file manager messages",
+        "Update messages.json",
+        "Update style.css",
+        "Update filemanager.js",
+        "Update filemanager.php",
+        "Update filemanager.js",
+        "Update filemanager.php"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "0.6.3-beta",
     "date": "2026-12-03",
     "prerelease": true,

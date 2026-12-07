@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.6.4-beta] - 2026-12-07
+
+- Improved: Update release.yml
+- Improved: Update release workflow for version handling and tags
+- Improved: Update dashboard.js
+- Improved: Enhance fetch calls with timeout and error handling
+- Improved: Update permission callbacks for backup routes
+- Improved: Enhance backup functionality and security checks
+- Improved: Refactor login token handling with hash and lock
+- Improved: Enhance IP-based rate limiting and auth functions
+- Improved: Bump version to 0.6.4-beta and enhance caching
+- Improved: Enhance code highlighting and rendering efficiency
+- Improved: Bump version to 0.6.4-beta and update caching logic
+- Improved: Update sidepanel.js
+- Improved: Update version and enhance site status handling
+- Improved: Bump version to 0.6.5-beta and enhance URL handling
+- Improved: Update manifest.json
+- Improved: Update login token expiration and deletion logic
+- Improved: Bump version to 0.6.5-beta and update checks
+- Improved: Enhance authentication with rate limiting and request checks
+- Improved: Update backup.php for version 0.6.5-beta
+- Improved: Add new messages for sidebar and detail navigation
+- Improved: Update messages.json
+- Improved: Update filemanager.js
+- Improved: Update dashboard.js
+- Improved: Update style.css
+- Improved: Update dashboard.html
+- Improved: Update version and add file manager messages
+- Improved: Update messages.json
+- Improved: Update style.css
+- Improved: Update filemanager.js
+- Improved: Update filemanager.php
+- Improved: Update filemanager.js
+- Improved: Update filemanager.php
+
 ## [0.6.3-beta] - 2026-12-03
 
 - Improved: Update version to 0.6.4-beta and enhance styles

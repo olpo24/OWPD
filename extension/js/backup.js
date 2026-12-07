@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 0.6.3-beta
+ * Version: 0.6.4-beta
  */
 (function (global) {
   'use strict';

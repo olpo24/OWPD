@@ -1,7 +1,7 @@
 <?php
 /**
  * OWPD Companion - Authentication & CORS Module
- * Version: 0.6.5-beta
+ * Version: 0.6.4-beta
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
