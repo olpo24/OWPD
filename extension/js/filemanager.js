@@ -10,6 +10,9 @@
 (() => {
   'use strict';
 
+  const HIGHLIGHT_MAX_CHARS = 150000; // 150 KB Limit für Live-Regex-Highlighting
+  const HIGHLIGHT_DEBOUNCE_MS = 120;
+
   function t(key, fallback = '', substitutions = []) {
     const subs = Array.isArray(substitutions)
       ? substitutions.map((v) => String(v))
@@ -147,11 +150,19 @@
     const normalized = String(code ?? '').replace(/\r\n/g, '\n');
     let html = '';
 
-    if (lang === 'php') html = highlightPhp(normalized);
-    else if (lang === 'js') html = highlightJs(normalized);
-    else if (lang === 'css') html = highlightCss(normalized);
-    else if (lang === 'json') html = highlightJson(normalized);
-    else html = escapeHtml(normalized);
+    if (normalized.length > HIGHLIGHT_MAX_CHARS || lang === 'plain') {
+      html = escapeHtml(normalized);
+    } else if (lang === 'php') {
+      html = highlightPhp(normalized);
+    } else if (lang === 'js') {
+      html = highlightJs(normalized);
+    } else if (lang === 'css') {
+      html = highlightCss(normalized);
+    } else if (lang === 'json') {
+      html = highlightJson(normalized);
+    } else {
+      html = escapeHtml(normalized);
+    }
 
     if (normalized.endsWith('\n')) {
       html += '\n ';
@@ -244,6 +255,8 @@
       items: [],
       openFile: null,
       confirmedCriticalPaths: new Set(),
+      lastRenderedLineCount: 0,
+      highlightTimer: null,
     };
 
     wrapper.innerHTML = `
@@ -347,18 +360,44 @@
       highlightPre.scrollLeft = textarea.scrollLeft;
     }
 
-    function updateEditorView() {
+    function renderEditorContentImmediate() {
       const val = textarea.value;
       const lineCount = Math.max(1, (val.match(/\n/g) || []).length + 1);
-      const lines = [];
-      for (let i = 1; i <= lineCount; i++) {
-        lines.push(i);
+      if (lineCount !== fmState.lastRenderedLineCount) {
+        const lines = new Array(lineCount);
+        for (let i = 0; i < lineCount; i++) {
+          lines[i] = i + 1;
+        }
+        gutter.textContent = lines.join('\n');
+        fmState.lastRenderedLineCount = lineCount;
       }
-      gutter.textContent = lines.join('\n');
 
       const lang = fmState.openFile ? fmState.openFile.lang : 'plain';
       highlightCodeEl.innerHTML = highlightCode(val, lang);
       requestAnimationFrame(syncScroll);
+    }
+
+    function updateEditorView(immediate = false) {
+      if (fmState.highlightTimer) {
+        clearTimeout(fmState.highlightTimer);
+        fmState.highlightTimer = null;
+      }
+
+      if (immediate) {
+        renderEditorContentImmediate();
+        return;
+      }
+
+      // Sofort unhighlighted Text + Scroll synchronisieren, damit kein visueller Versatz beim Tippen entsteht
+      const val = textarea.value;
+      if (val.length > HIGHLIGHT_MAX_CHARS) {
+        renderEditorContentImmediate();
+        return;
+      }
+
+      fmState.highlightTimer = setTimeout(() => {
+        renderEditorContentImmediate();
+      }, HIGHLIGHT_DEBOUNCE_MS);
     }
 
     function updateDirtyState() {
@@ -473,6 +512,7 @@
           writable: Boolean(res.writable),
           hasBackup: false,
         };
+        fmState.lastRenderedLineCount = 0;
 
         activeFileEl.textContent = res.path;
         langBadge.textContent = lang.toUpperCase();
@@ -483,11 +523,12 @@
         textarea.value = cleanContent;
         textarea.scrollTop = 0;
         textarea.scrollLeft = 0;
-        updateEditorView();
+        updateEditorView(true);
         updateDirtyState();
         renderTree();
 
-        fileMeta.textContent = `${formatBytes(res.size)}${res.writable ? '' : ' · Read-only'}`;
+        const isLarge = cleanContent.length > HIGHLIGHT_MAX_CHARS;
+        fileMeta.textContent = `${formatBytes(res.size)}${res.writable ? '' : ' · Read-only'}${isLarge ? ' · Plain mode' : ''}`;
         setStatus(
           isCritical
             ? t('fmCriticalLoadedHint', 'Critical file: confirmation required before saving.')
@@ -519,8 +560,9 @@
           if (fmState.openFile && fmState.openFile.path === filePath) {
             const cleanRb = String(rb.content ?? '').replace(/\r\n/g, '\n');
             fmState.openFile.originalContent = cleanRb;
+            fmState.lastRenderedLineCount = 0;
             textarea.value = cleanRb;
-            updateEditorView();
+            updateEditorView(true);
             updateDirtyState();
           }
           setStatus(
@@ -626,9 +668,10 @@
         const cleanRestored = String(res.content ?? '').replace(/\r\n/g, '\n');
         fmState.openFile.originalContent = cleanRestored;
         fmState.openFile.hasBackup = false;
+        fmState.lastRenderedLineCount = 0;
         textarea.value = cleanRestored;
         rollbackBtn.style.display = 'none';
-        updateEditorView();
+        updateEditorView(true);
         updateDirtyState();
 
         const msg = t('fmRollbackSuccess', '✓ Previous version restored.');
@@ -678,7 +721,7 @@
     });
 
     textarea?.addEventListener('input', () => {
-      updateEditorView();
+      updateEditorView(false);
       updateDirtyState();
     });
 
@@ -691,7 +734,7 @@
         const end = textarea.selectionEnd;
         textarea.value = `${textarea.value.substring(0, start)}  ${textarea.value.substring(end)}`;
         textarea.selectionStart = textarea.selectionEnd = start + 2;
-        updateEditorView();
+        updateEditorView(false);
         updateDirtyState();
         return;
       }
@@ -705,7 +748,6 @@
     saveBtn?.addEventListener('click', saveCurrentFile);
     rollbackBtn?.addEventListener('click', rollbackCurrentFile);
 
-    // Direkt beim Rendern des Dateien-Tabs Verzeichnis laden
     loadDirectory(fmState.currentPath);
   }
 
