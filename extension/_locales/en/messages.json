@@ -758,5 +758,9 @@
   },
   "backupSectionDesc": {
     "message": "Create an on-demand compressed database dump (.sql.gz) or full wp-content archive (.zip). Temporary files are automatically removed from the server after download."
-  }
+  },
+  "footerLicenseNote": { "message": "MIT License (Companion: GPL-2.0+)" },
+"footerTerms": { "message": "Terms / EULA" },
+"footerPrivacy": { "message": "Privacy Policy" },
+"footerImprint": { "message": "Imprint" }
 }
