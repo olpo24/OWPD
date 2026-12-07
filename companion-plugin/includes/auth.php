@@ -9,6 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 $GLOBALS['owpd_authenticated_via_header'] = false;
+$GLOBALS['owpd_auth_failure_recorded']    = false;
 
 /**
  * Prüft, ob der aktuelle Request tatsächlich an einen OWPD REST-Endpoint gerichtet ist.
@@ -36,25 +37,101 @@ function owpd_is_owpd_rest_request() {
 }
 
 /**
- * Einfaches IP-basiertes Rate-Limit für fehlgeschlagene Auth-Versuche (max. 10 in 5 Min).
+ * Ermittelt die Client-IP sicher (standardmäßig REMOTE_ADDR, konfigurierbar für Reverse-Proxies).
  */
-function owpd_auth_is_rate_limited() {
-	$ip  = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-	$key = 'owpd_auth_fail_' . md5( $ip );
+function owpd_auth_get_client_ip() {
+	$remote_addr = isset( $_SERVER['REMOTE_ADDR'] ) ? trim( (string) $_SERVER['REMOTE_ADDR'] ) : 'unknown';
+
+	/**
+	 * Erlaubt Seitenbetreibern hinter Reverse-Proxies (Cloudflare, Nginx, Load Balancer),
+	 * eigene Proxy-Logik oder vertrauenswürdige Proxy-IPs zu definieren.
+	 */
+	$trusted_proxies = apply_filters( 'owpd_auth_trusted_proxies', array() );
+	$client_ip       = $remote_addr;
+
+	if ( ! empty( $trusted_proxies ) && in_array( $remote_addr, (array) $trusted_proxies, true ) ) {
+		foreach ( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR' ) as $header ) {
+			if ( ! empty( $_SERVER[ $header ] ) ) {
+				$raw_list  = explode( ',', (string) $_SERVER[ $header ] );
+				$candidate = trim( $raw_list[0] );
+				if ( filter_var( $candidate, FILTER_VALIDATE_IP ) ) {
+					$client_ip = $candidate;
+					break;
+				}
+			}
+		}
+	}
+
+	return (string) apply_filters( 'owpd_auth_client_ip', $client_ip, $remote_addr );
+}
+
+/**
+ * Erzeugt den Rate-Limit-Key auf Basis von Client-IP + normalisiertem Benutzernamen.
+ */
+function owpd_auth_rate_limit_key( $username = '' ) {
+	$ip        = owpd_auth_get_client_ip();
+	$user_norm = strtolower( trim( (string) $username ) );
+	return 'owpd_auth_fail_' . md5( $ip . '|' . $user_norm );
+}
+
+/**
+ * Prüft das Rate-Limit für fehlgeschlagene Auth-Versuche (max. 10 in 5 Min. pro IP + Username).
+ */
+function owpd_auth_is_rate_limited( $username = '' ) {
+	$key = owpd_auth_rate_limit_key( $username );
 	return (int) get_transient( $key ) >= 10;
 }
 
-function owpd_auth_record_failure() {
-	$ip    = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-	$key   = 'owpd_auth_fail_' . md5( $ip );
+/**
+ * Zählt einen fehlgeschlagenen Auth-Versuch maximal 1× pro HTTP-Request.
+ */
+function owpd_auth_record_failure( $username = '' ) {
+	if ( ! empty( $GLOBALS['owpd_auth_failure_recorded'] ) ) {
+		return;
+	}
+	$GLOBALS['owpd_auth_failure_recorded'] = true;
+
+	$key   = owpd_auth_rate_limit_key( $username );
 	$count = (int) get_transient( $key );
 	set_transient( $key, $count + 1, 5 * MINUTE_IN_SECONDS );
 }
 
-function owpd_auth_clear_failures() {
-	$ip  = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-	$key = 'owpd_auth_fail_' . md5( $ip );
+function owpd_auth_clear_failures( $username = '' ) {
+	$key = owpd_auth_rate_limit_key( $username );
 	delete_transient( $key );
+}
+
+/**
+ * Dekodiert Basic-Auth-Credentials aus dem Header und löst E-Mail-Logins auf.
+ *
+ * @return array{username: string, raw_username: string, password: string}|null
+ */
+function owpd_auth_parse_basic_header( $auth_header ) {
+	if ( empty( $auth_header ) || stripos( $auth_header, 'Basic ' ) !== 0 ) {
+		return null;
+	}
+
+	$decoded = base64_decode( substr( $auth_header, 6 ), true );
+	if ( ! $decoded || strpos( $decoded, ':' ) === false ) {
+		return null;
+	}
+
+	list( $raw_username, $password ) = explode( ':', $decoded, 2 );
+	$password = preg_replace( '/\s+/', '', $password );
+	$username = $raw_username;
+
+	if ( is_email( $username ) ) {
+		$user_obj = get_user_by( 'email', $username );
+		if ( $user_obj instanceof WP_User ) {
+			$username = $user_obj->user_login;
+		}
+	}
+
+	return array(
+		'username'     => $username,
+		'raw_username' => $raw_username,
+		'password'     => $password,
+	);
 }
 
 /**
@@ -70,45 +147,32 @@ function owpd_determine_current_user( $user_id ) {
 		return $user_id;
 	}
 
-	if ( owpd_auth_is_rate_limited() ) {
-		return $user_id;
-	}
-
 	$auth_header = $_SERVER['HTTP_X_OWPD_AUTHORIZATION']
 		?? $_SERVER['HTTP_AUTHORIZATION']
 		?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
 		?? '';
 
-	if ( stripos( $auth_header, 'Basic ' ) !== 0 ) {
+	$creds = owpd_auth_parse_basic_header( $auth_header );
+	if ( $creds === null ) {
 		return $user_id;
 	}
 
-	$decoded = base64_decode( substr( $auth_header, 6 ), true );
-	if ( ! $decoded || strpos( $decoded, ':' ) === false ) {
+	if ( owpd_auth_is_rate_limited( $creds['raw_username'] ) || owpd_auth_is_rate_limited( $creds['username'] ) ) {
 		return $user_id;
-	}
-
-	list( $username, $password ) = explode( ':', $decoded, 2 );
-	$password = preg_replace( '/\s+/', '', $password );
-
-	if ( is_email( $username ) ) {
-		$user_obj = get_user_by( 'email', $username );
-		if ( $user_obj instanceof WP_User ) {
-			$username = $user_obj->user_login;
-		}
 	}
 
 	remove_filter( 'determine_current_user', 'owpd_determine_current_user', 5 );
-	$user = wp_authenticate_application_password( null, $username, $password );
+	$user = wp_authenticate_application_password( null, $creds['username'], $creds['password'] );
 	add_filter( 'determine_current_user', 'owpd_determine_current_user', 5 );
 
 	if ( $user instanceof WP_User ) {
-		owpd_auth_clear_failures();
+		owpd_auth_clear_failures( $creds['raw_username'] );
+		owpd_auth_clear_failures( $creds['username'] );
 		$GLOBALS['owpd_authenticated_via_header'] = true;
 		return $user->ID;
 	}
 
-	owpd_auth_record_failure();
+	owpd_auth_record_failure( $creds['raw_username'] );
 	return $user_id;
 }
 add_filter( 'determine_current_user', 'owpd_determine_current_user', 5 );
@@ -140,12 +204,8 @@ add_filter( 'rest_allowed_cors_headers', function ( $allow_headers ) {
  * @param bool                 $require_super_admin Auf Multisite is_super_admin() erzwingen.
  * @return true|WP_Error
  */
-function owpd_check_admin_permission( WP_REST_Request $request = null, $require_super_admin = false ) {
-	if ( owpd_auth_is_rate_limited() ) {
-		return new WP_Error( 'owpd_rate_limited', 'Too many failed authentication attempts. Please try again later.', array( 'status' => 429 ) );
-	}
-
-	// 1. Falls bereits über Cookie oder determine_current_user eingeloggt
+function owpd_check_admin_permission( ?WP_REST_Request $request = null, $require_super_admin = false ) {
+	// 1. Bereits über Cookie oder determine_current_user eingeloggt (kein 429 für Cookie-Sessions)
 	if ( is_user_logged_in() ) {
 		if ( $require_super_admin && is_multisite() && ! is_super_admin() ) {
 			return new WP_Error( 'owpd_no_capability', 'Network Super Admin privileges required.', array( 'status' => 403 ) );
@@ -176,29 +236,24 @@ function owpd_check_admin_permission( WP_REST_Request $request = null, $require_
 		return new WP_Error( 'owpd_missing_auth', 'Authentication required.', array( 'status' => 401 ) );
 	}
 
-	$decoded = base64_decode( substr( $auth_header, 6 ), true );
-	if ( ! $decoded || strpos( $decoded, ':' ) === false ) {
+	$creds = owpd_auth_parse_basic_header( $auth_header );
+	if ( $creds === null ) {
 		return new WP_Error( 'owpd_invalid_header', 'Authorization header could not be decoded.', array( 'status' => 401 ) );
 	}
 
-	list( $username, $password ) = explode( ':', $decoded, 2 );
-	$password = preg_replace( '/\s+/', '', $password );
-
-	if ( is_email( $username ) ) {
-		$user_obj = get_user_by( 'email', $username );
-		if ( $user_obj instanceof WP_User ) {
-			$username = $user_obj->user_login;
-		}
+	if ( owpd_auth_is_rate_limited( $creds['raw_username'] ) || owpd_auth_is_rate_limited( $creds['username'] ) ) {
+		return new WP_Error( 'owpd_rate_limited', 'Too many failed authentication attempts. Please try again later.', array( 'status' => 429 ) );
 	}
 
-	$user = wp_authenticate_application_password( null, $username, $password );
+	$user = wp_authenticate_application_password( null, $creds['username'], $creds['password'] );
 
 	if ( is_wp_error( $user ) || ! ( $user instanceof WP_User ) ) {
-		owpd_auth_record_failure();
+		owpd_auth_record_failure( $creds['raw_username'] );
 		return new WP_Error( 'owpd_auth_failed', 'Authentication failed.', array( 'status' => 401 ) );
 	}
 
-	owpd_auth_clear_failures();
+	owpd_auth_clear_failures( $creds['raw_username'] );
+	owpd_auth_clear_failures( $creds['username'] );
 	wp_set_current_user( $user->ID );
 
 	if ( $require_super_admin && is_multisite() && ! is_super_admin( $user->ID ) ) {
@@ -215,6 +270,6 @@ function owpd_check_admin_permission( WP_REST_Request $request = null, $require_
 /**
  * Berechtigungsprüfung für systemweite Operationen (File Manager, DB-Dump auf Multisite).
  */
-function owpd_check_super_admin_permission( WP_REST_Request $request = null ) {
+function owpd_check_super_admin_permission( ?WP_REST_Request $request = null ) {
 	return owpd_check_admin_permission( $request, true );
 }
