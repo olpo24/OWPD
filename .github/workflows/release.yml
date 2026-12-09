@@ -127,6 +127,9 @@ jobs:
           # 3. Versionen in PHP, JS, CSS, HTML, messages.json & manifest.json aktualisieren
           for ext in ("*.php", "*.js", "*.css", "*.html"):
               for path in pathlib.Path(".").rglob(ext):
+                  # Externe Update-Library nicht anfassen
+                  if "plugin-update-checker" in path.parts:
+                      continue
                   content = path.read_text(encoding="utf-8")
                   updated = re.sub(r"(^\s*\*\s*Version:\s*).*$", rf"\g<1>{full_ver}", content, flags=re.MULTILINE)
                   if path.suffix == ".php":
@@ -177,9 +180,22 @@ jobs:
         env:
           FULL_VERSION: ${{ steps.meta.outputs.full_version }}
         run: |
-          mkdir -p dist
+          rm -rf dist build
+          mkdir -p dist build/owpd-companion
+
+          # 1. Chrome Extension ZIP
           (cd extension && zip -r "../dist/owpd-extension-${FULL_VERSION}.zip" .)
-          zip -r "dist/owpd-companion-${FULL_VERSION}.zip" companion-plugin/
+
+          # 2. Companion Plugin vorbereiten (Top-Level-Ordner zwingend "owpd-companion/")
+          cp -r companion-plugin/. build/owpd-companion/
+          rm -rf build/owpd-companion/.git build/owpd-companion/.DS_Store
+
+          # Fester Asset-Name für den WordPress Auto-Updater + versionierte Kopie fürs Release-Archiv
+          (cd build && zip -r "../dist/owpd-companion.zip" owpd-companion)
+          cp "dist/owpd-companion.zip" "dist/owpd-companion-${FULL_VERSION}.zip"
+
+          # Struktur verifizieren
+          unzip -l "dist/owpd-companion.zip"
 
       - name: Create GitHub Release with Changelog & ZIPs
         uses: softprops/action-gh-release@v2 # v2.6.1
