@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.6.9",
+    "date": "2026-12-09",
+    "prerelease": false,
+    "changes": {
+      "added": [
+        "icons to plugin update transient"
+      ],
+      "improved": [
+        "Add files via upload",
+        "Rename icon128.png to icon-128x128.png",
+        "Delete companion-plugin/assets/test.txt",
+        "Add files via upload",
+        "Create test.txt"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "0.6.8",
     "date": "2026-12-09",
     "prerelease": false,

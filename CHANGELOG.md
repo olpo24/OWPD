@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.9] - 2026-12-09
+
+- Added: icons to plugin update transient
+- Improved: Add files via upload
+- Improved: Rename icon128.png to icon-128x128.png
+- Improved: Delete companion-plugin/assets/test.txt
+- Improved: Add files via upload
+- Improved: Create test.txt
+
 ## [0.6.8] - 2026-12-09
 
 - Fixed: Modify comment for GitHub release caching
