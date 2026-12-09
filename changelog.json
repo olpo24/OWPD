@@ -1,5 +1,36 @@
 [
   {
+    "version": "0.6.5-beta",
+    "date": "2026-12-09",
+    "prerelease": true,
+    "changes": {
+      "added": [],
+      "improved": [
+        "Update footer messages in messages.json",
+        "Fix JSON formatting in German messages file",
+        "Update dashboard.html",
+        "Update plugin header information in status.php",
+        "Add plugin metadata to login.php",
+        "Revise plugin header in filemanager.php",
+        "Add plugin metadata to backup.php",
+        "Add plugin metadata to auth.php",
+        "Update plugin header with additional metadata",
+        "Update themes.js",
+        "Add copyright and license details to sidepanel.js",
+        "Add copyright and license information to security.js",
+        "Update license information in license.js",
+        "Update i18n.js with copyright and license details",
+        "Add copyright and license details",
+        "Add copyright and license information to dashboard.js",
+        "Add copyright and license details to backup.js",
+        "Update copyright and license in background.js",
+        "Add copyright and license information to style.css",
+        "Add MIT License to the project"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "0.6.4-beta",
     "date": "2026-12-07",
     "prerelease": true,

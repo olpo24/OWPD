@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.4-beta | Author: Ole Poetter (https://olpo.de)"
+    "message": "OWPD - Olpo's WordPressDock | Version: 0.6.5-beta | Author: Ole Poetter (https://olpo.de)"
   },
   "extName": {
     "message": "Olpo's WordPressDock"
@@ -759,8 +759,16 @@
   "backupSectionDesc": {
     "message": "Erstelle bei Bedarf einen komprimierten Datenbank-Dump (.sql.gz) oder ein vollständiges Archiv von wp-content (.zip). Temporäre Dateien werden nach dem Download automatisch vom Server entfernt."
   },
-  "footerLicenseNote": { "message": "MIT-Lizenz (Companion: GPL-2.0+)" },
-"footerTerms": { "message": "AGB / EULA" },
-"footerPrivacy": { "message": "Datenschutz" },
-"footerImprint": { "message": "Impressum" }
+  "footerLicenseNote": {
+    "message": "MIT-Lizenz (Companion: GPL-2.0+)"
+  },
+  "footerTerms": {
+    "message": "AGB / EULA"
+  },
+  "footerPrivacy": {
+    "message": "Datenschutz"
+  },
+  "footerImprint": {
+    "message": "Impressum"
+  }
 }

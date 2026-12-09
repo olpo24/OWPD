@@ -1,7 +1,7 @@
 /**
  * OWPD - Olpo's WordPressDock
  * Description: Lightweight multi-site dashboard and companion for WordPress.
- * Version: 0.6.4-beta
+ * Version: 0.6.5-beta
  * Author: Ole Poetter
  * Author URI: https://olpo.de
  * Copyright (c) 2026 Ole Poetter (https://olpo.de)

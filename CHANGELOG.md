@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.6.5-beta] - 2026-12-09
+
+- Improved: Update footer messages in messages.json
+- Improved: Fix JSON formatting in German messages file
+- Improved: Update dashboard.html
+- Improved: Update plugin header information in status.php
+- Improved: Add plugin metadata to login.php
+- Improved: Revise plugin header in filemanager.php
+- Improved: Add plugin metadata to backup.php
+- Improved: Add plugin metadata to auth.php
+- Improved: Update plugin header with additional metadata
+- Improved: Update themes.js
+- Improved: Add copyright and license details to sidepanel.js
+- Improved: Add copyright and license information to security.js
+- Improved: Update license information in license.js
+- Improved: Update i18n.js with copyright and license details
+- Improved: Add copyright and license details
+- Improved: Add copyright and license information to dashboard.js
+- Improved: Add copyright and license details to backup.js
+- Improved: Update copyright and license in background.js
+- Improved: Add copyright and license information to style.css
+- Improved: Add MIT License to the project
+
 ## [0.6.4-beta] - 2026-12-07
 
 - Improved: Update release.yml
