@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.6.8",
+    "date": "2026-12-09",
+    "prerelease": false,
+    "changes": {
+      "added": [],
+      "improved": [],
+      "fixed": [
+        "Modify comment for GitHub release caching"
+      ]
+    }
+  },
+  {
     "version": "0.6.7",
     "date": "2026-12-09",
     "prerelease": false,

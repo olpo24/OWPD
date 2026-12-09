@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.8] - 2026-12-09
+
+- Fixed: Modify comment for GitHub release caching
+
 ## [0.6.7] - 2026-12-09
 
 - Added: update logic

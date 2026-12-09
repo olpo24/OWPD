@@ -3,7 +3,7 @@
  * Plugin Name: OWPD Companion
  * Plugin URI:  https://owpd.olpo.de
  * Description: Lightweight modular REST API companion for Olpo's WordPressDock (OWPD) browser extension.
- * Version:     0.6.7
+ * Version:     0.6.8
  * Author:      Ole Poetter
  * Author URI:  https://olpo.de
  * License:     GPL-2.0-or-later
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OWPD_VERSION', '0.6.7' );
+define( 'OWPD_VERSION', '0.6.8' );
 define( 'OWPD_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
 // Module laden (filemanager früh laden, damit der Shutdown-Rollback-Handler aktiv ist)
