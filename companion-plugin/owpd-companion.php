@@ -25,9 +25,8 @@ require_once OWPD_PLUGIN_DIR . 'includes/status.php';
 require_once OWPD_PLUGIN_DIR . 'includes/login.php';
 require_once OWPD_PLUGIN_DIR . 'includes/backup.php';
 
-/**
- * GitHub Release Daten gecacht abrufen (6 Stunden Transient)
- */
+// GitHub Release Daten gecacht abrufen (6 Stunden Transient)
+
 function owpd_get_latest_github_release() {
 	$cache_key = 'owpd_github_latest_release';
 	$cached    = get_site_transient( $cache_key );
