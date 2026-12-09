@@ -97,6 +97,10 @@ add_filter( 'pre_set_site_transient_update_plugins', function ( $transient ) {
 			'new_version' => $release['version'],
 			'url'         => $release['html_url'],
 			'package'     => $release['zip_url'],
+			'icons'       => array(
+				'svg'      => 'https://raw.githubusercontent.com/olpo24/OWPD/main/companion-plugin/assets/icon-256x256.svg',
+				'1x'      => 'https://raw.githubusercontent.com/olpo24/OWPD/main/companion-plugin/assets/icon-128x128.png',
+				),
 		);
 	}
 
