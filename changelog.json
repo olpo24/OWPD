@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.6.7",
+    "date": "2026-12-09",
+    "prerelease": false,
+    "changes": {
+      "added": [
+        "update logic"
+      ],
+      "improved": [
+        "update logic. Implement GitHub release fetching and caching",
+        "Update release workflow to improve packaging steps"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "0.6.5-beta",
     "date": "2026-12-09",
     "prerelease": true,

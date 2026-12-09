@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.7] - 2026-12-09
+
+- Added: update logic
+- Improved: update logic. Implement GitHub release fetching and caching
+- Improved: Update release workflow to improve packaging steps
+
 ## [0.6.5-beta] - 2026-12-09
 
 - Improved: Update footer messages in messages.json
