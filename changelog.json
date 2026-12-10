@@ -6,7 +6,7 @@
     "changes": {
       "added": [],
       "improved": [
-        "Release 1.0.0"
+        "Refactor version handling in release workflow"
       ],
       "fixed": []
     }
