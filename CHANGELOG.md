@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.0] - 2026-12-10
+
+- Improved: Release 1.0.0
+
 ## [0.6.9] - 2026-12-09
 
 - Added: icons to plugin update transient

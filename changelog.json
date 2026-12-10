@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.0.0",
+    "date": "2026-12-10",
+    "prerelease": false,
+    "changes": {
+      "added": [],
+      "improved": [
+        "Release 1.0.0"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "0.6.9",
     "date": "2026-12-09",
     "prerelease": false,
