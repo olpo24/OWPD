@@ -1,0 +1,52 @@
+name: Build Codebase Bundle
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Build OWPD_FULL_CODE.md
+        run: |
+          python3 << 'EOF'
+          import pathlib
+
+          out = ["# OWPD Full Codebase Snapshot\n"]
+          include_ext = {".js", ".php", ".css", ".html", ".json", ".md", ".yml", ".yaml"}
+          skip_dirs = {".git", "icons", "plugin-update-checker", "node_modules", "dist", "build"}
+
+          for path in sorted(pathlib.Path(".").rglob("*")):
+              if not path.is_file():
+                  continue
+              if any(part in skip_dirs for part in path.parts):
+                  continue
+              if path.suffix.lower() not in include_ext:
+                  continue
+              content = path.read_text(encoding="utf-8", errors="replace")
+              lang = path.suffix.lstrip(".")
+              out.append(f"\n---\n## File: `{path.as_posix()}`\n```{lang}\n{content}\n```\n")
+
+          pathlib.Path("/tmp/OWPD_FULL_CODE.md").write_text("\n".join(out), encoding="utf-8")
+          print(f"Bundled {len(out)-1} files")
+          EOF
+
+      - name: Push bundle to code-bundle branch
+        run: |
+          git checkout --orphan code-bundle
+          git rm -rf .
+          cp /tmp/OWPD_FULL_CODE.md OWPD_FULL_CODE.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add OWPD_FULL_CODE.md
+          git commit -m "chore: update codebase bundle"
+          git push origin code-bundle --force
