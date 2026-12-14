@@ -15,7 +15,7 @@ jobs:
 
       - name: Build single codebase bundle (OWPD_FULL_CODE.md)
         run: |
-          python3 -c '
+          python3 << 'EOF'
           import pathlib
 
           out = ["# OWPD Full Codebase Snapshot\n"]
@@ -35,7 +35,7 @@ jobs:
 
           pathlib.Path("/tmp/OWPD_FULL_CODE.md").write_text("\n".join(out), encoding="utf-8")
           print(f"Bundled {len(out)-1} files into /tmp/OWPD_FULL_CODE.md")
-          '
+          EOF
 
       - name: Upload or update OWPD_FULL_CODE.md on Google Drive
         env:
@@ -43,7 +43,7 @@ jobs:
           GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
         run: |
           pip install -q google-api-python-client google-auth
-          python3 -c '
+          python3 << 'EOF'
           import os, json
           from google.oauth2 import service_account
           from googleapiclient.discovery import build
@@ -58,7 +58,7 @@ jobs:
           service = build("drive", "v3", credentials=creds)
 
           file_name = "OWPD_FULL_CODE.md"
-          query = f"name = '\''{file_name}'\'' and '\''{folder_id}'\'' in parents and trashed = false"
+          query = f"name = '{file_name}' and '{folder_id}' in parents and trashed = false"
           existing = service.files().list(q=query, fields="files(id)").execute().get("files", [])
 
           media = MediaFileUpload("/tmp/OWPD_FULL_CODE.md", mimetype="text/markdown", resumable=True)
@@ -70,5 +70,6 @@ jobs:
           else:
               meta = {"name": file_name, "parents": [folder_id]}
               created = service.files().create(body=meta, media_body=media, fields="id").execute()
-              print(f"Created {file_name} (ID: {created.get(\"id\")})")
-          '
+              created_id = created.get("id")
+              print(f"Created {file_name} (ID: {created_id})")
+          EOF
