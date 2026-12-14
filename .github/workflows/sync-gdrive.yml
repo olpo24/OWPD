@@ -1,0 +1,74 @@
+name: Sync Codebase to Google Drive
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  sync-drive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Build single codebase bundle (OWPD_FULL_CODE.md)
+        run: |
+          python3 -c '
+          import pathlib
+
+          out = ["# OWPD Full Codebase Snapshot\n"]
+          include_ext = {".js", ".php", ".css", ".html", ".json", ".md", ".yml", ".yaml"}
+          skip_dirs = {".git", "icons", "plugin-update-checker", "node_modules", "dist", "build"}
+
+          for path in sorted(pathlib.Path(".").rglob("*")):
+              if not path.is_file():
+                  continue
+              if any(part in skip_dirs for part in path.parts):
+                  continue
+              if path.suffix.lower() not in include_ext:
+                  continue
+              content = path.read_text(encoding="utf-8", errors="replace")
+              lang = path.suffix.lstrip(".")
+              out.append(f"\n---\n## File: `{path.as_posix()}`\n```{lang}\n{content}\n```\n")
+
+          pathlib.Path("/tmp/OWPD_FULL_CODE.md").write_text("\n".join(out), encoding="utf-8")
+          print(f"Bundled {len(out)-1} files into /tmp/OWPD_FULL_CODE.md")
+          '
+
+      - name: Upload or update OWPD_FULL_CODE.md on Google Drive
+        env:
+          GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+        run: |
+          pip install -q google-api-python-client google-auth
+          python3 -c '
+          import os, json
+          from google.oauth2 import service_account
+          from googleapiclient.discovery import build
+          from googleapiclient.http import MediaFileUpload
+
+          sa_info = json.loads(os.environ["GDRIVE_SA_JSON"])
+          folder_id = os.environ["GDRIVE_FOLDER_ID"].strip()
+
+          creds = service_account.Credentials.from_service_account_info(
+              sa_info, scopes=["https://www.googleapis.com/auth/drive.file"]
+          )
+          service = build("drive", "v3", credentials=creds)
+
+          file_name = "OWPD_FULL_CODE.md"
+          query = f"name = '\''{file_name}'\'' and '\''{folder_id}'\'' in parents and trashed = false"
+          existing = service.files().list(q=query, fields="files(id)").execute().get("files", [])
+
+          media = MediaFileUpload("/tmp/OWPD_FULL_CODE.md", mimetype="text/markdown", resumable=True)
+
+          if existing:
+              file_id = existing[0]["id"]
+              service.files().update(fileId=file_id, media_body=media).execute()
+              print(f"Updated existing {file_name} (ID: {file_id})")
+          else:
+              meta = {"name": file_name, "parents": [folder_id]}
+              created = service.files().create(body=meta, media_body=media, fields="id").execute()
+              print(f"Created {file_name} (ID: {created.get(\"id\")})")
+          '
