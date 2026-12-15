@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Versionsnummer ohne "v" (z. B. 0.5.10-beta oder 1.0.0)'
+        description: 'Versionsnummer ohne "v" (z. B. 0.5.10-beta oder 1.1.0)'
         required: true
         type: string
       publish_chrome:
@@ -33,18 +33,18 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
-            echo "Fehler: Ungültige Versionsnummer '${INPUT_VERSION}'. Erwartet wird z. B. 0.5.10-beta oder 1.0.0"
+            echo "Fehler: Ungültige Versionsnummer '${INPUT_VERSION}'. Erwartet wird z. B. 0.5.10-beta oder 1.1.0"
             exit 1
           fi
 
-      - name: Extract versions & generate Changelog
+      - name: Extract versions, read manual CHANGELOG.md & sync changelog.json
         id: meta
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          python3 -c '
-          import os, re, json, subprocess, pathlib
+          python3 << 'EOF'
+          import os, re, json, pathlib, sys
           from datetime import date
 
           full_ver = os.environ["INPUT_VERSION"].lstrip("v")
@@ -54,46 +54,65 @@ jobs:
           major, minor, patch = int(parts[0]), int(parts[1]), int(parts[2])
 
           manifest_ver = f"{major}.{minor}.{patch}"
-
           today = date.today().isoformat()
           is_prerelease = "-" in full_ver
 
-          prev_tag_proc = subprocess.run(
-              ["git", "describe", "--tags", "--abbrev=0"],
-              capture_output=True, text=True
-          )
-          prev_tag = prev_tag_proc.stdout.strip() if prev_tag_proc.returncode == 0 else ""
-          log_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
+          # 1. Manuellen Abschnitt ## [X.Y.Z] aus CHANGELOG.md lesen
+          md_path = pathlib.Path("CHANGELOG.md")
+          if not md_path.exists():
+              print(f"Fehler: CHANGELOG.md existiert nicht. Bitte lege zuerst '## [{full_ver}] - {today}' an.", file=sys.stderr)
+              sys.exit(1)
 
-          commits_proc = subprocess.run(
-              ["git", "log", log_range, "--pretty=format:%s"],
-              capture_output=True, text=True
+          md_content = md_path.read_text(encoding="utf-8")
+          header_pattern = re.compile(
+              rf"^##\s*\[?{re.escape(full_ver)}\]?(?:\s*-\s*([^\n]+))?\s*$",
+              re.MULTILINE
           )
-          lines = [l.strip() for l in commits_proc.stdout.splitlines() if l.strip()]
+          match = header_pattern.search(md_content)
+          if not match:
+              print(
+                  f"Fehler: Kein Abschnitt '## [{full_ver}]' in CHANGELOG.md gefunden!\n"
+                  f"Bitte füge deinen gewünschten Changelog-Block für {full_ver} vor dem Release in CHANGELOG.md ein.",
+                  file=sys.stderr
+              )
+              sys.exit(1)
 
+          entry_date = (match.group(1) or "").strip() or today
+          section_start = match.end()
+          next_header = re.search(r"^##\s+", md_content[section_start:], re.MULTILINE)
+          section_body = (
+              md_content[section_start : section_start + next_header.start()]
+              if next_header
+              else md_content[section_start:]
+          ).strip()
+
+          if not section_body:
+              print(f"Fehler: Der Abschnitt '## [{full_ver}]' in CHANGELOG.md ist leer.", file=sys.stderr)
+              sys.exit(1)
+
+          # Einträge für changelog.json parsen (- Added: ..., - Improved: ..., - Fixed: ...)
           added, improved, fixed = [], [], []
-          for line in lines:
-              if line.startswith("chore(release):"):
+          for raw_line in section_body.splitlines():
+              line = raw_line.strip()
+              if not line or line.startswith("###"):
                   continue
-              if re.match(r"^(Added|Add|feat)(\(.*?\))?:\s*", line, re.I):
-                  added.append(re.sub(r"^(Added|Add|feat)(\(.*?\))?:\s*", "", line, flags=re.I))
-              elif re.match(r"^(Fixed|Fix)(\(.*?\))?:\s*", line, re.I):
-                  fixed.append(re.sub(r"^(Fixed|Fix)(\(.*?\))?:\s*", "", line, flags=re.I))
-              elif re.match(r"^(Improved|Improve|Update|Refactor|perf)(\(.*?\))?:\s*", line, re.I):
-                  improved.append(re.sub(r"^(Improved|Improve|Update|Refactor|perf)(\(.*?\))?:\s*", "", line, flags=re.I))
+              bullet = re.sub(r"^[-*]\s+", "", line)
+              if re.match(r"^Added:\s*", bullet, re.I):
+                  added.append(re.sub(r"^Added:\s*", "", bullet, flags=re.I))
+              elif re.match(r"^Fixed:\s*", bullet, re.I):
+                  fixed.append(re.sub(r"^Fixed:\s*", "", bullet, flags=re.I))
+              elif re.match(r"^Improved:\s*", bullet, re.I):
+                  improved.append(re.sub(r"^Improved:\s*", "", bullet, flags=re.I))
               else:
-                  improved.append(line)
+                  improved.append(bullet)
 
-          if not (added or improved or fixed):
-              improved.append(f"Release {full_ver}")
-
-          # 1. changelog.json aktualisieren
+          # 2. changelog.json aus deinem manuellen CHANGELOG.md-Block synchronisieren
           json_path = pathlib.Path("changelog.json")
           entries = json.loads(json_path.read_text(encoding="utf-8")) if json_path.exists() else []
           entries = [e for e in entries if e.get("version") != full_ver]
           entries.insert(0, {
               "version": full_ver,
-              "date": today,
+              "date": entry_date,
               "prerelease": is_prerelease,
               "changes": {
                   "added": added,
@@ -103,33 +122,21 @@ jobs:
           })
           json_path.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-          # 2. CHANGELOG.md aktualisieren
-          md_lines = [f"## [{full_ver}] - {today}", ""]
-          for item in added:
-              md_lines.append(f"- Added: {item}")
-          for item in improved:
-              md_lines.append(f"- Improved: {item}")
-          for item in fixed:
-              md_lines.append(f"- Fixed: {item}")
-          release_notes = "\n".join(md_lines)
-
-          md_path = pathlib.Path("CHANGELOG.md")
-          old_md = md_path.read_text(encoding="utf-8") if md_path.exists() else "# Changelog\n\n"
-          if not old_md.startswith("# Changelog"):
-              old_md = "# Changelog\n\n" + old_md
-          header, rest = old_md.split("\n\n", 1) if "\n\n" in old_md else ("# Changelog", "")
-          md_path.write_text(f"{header}\n\n{release_notes}\n\n{rest}".strip() + "\n", encoding="utf-8")
+          release_notes = f"## [{full_ver}] - {entry_date}\n\n{section_body}"
 
           # 3. Versionen in PHP, JS, CSS, HTML, messages.json & manifest.json aktualisieren
           for ext in ("*.php", "*.js", "*.css", "*.html"):
               for path in pathlib.Path(".").rglob(ext):
-                  # Externe Update-Library nicht anfassen
                   if "plugin-update-checker" in path.parts:
                       continue
                   content = path.read_text(encoding="utf-8")
                   updated = re.sub(r"(^\s*\*\s*Version:\s*).*$", rf"\g<1>{full_ver}", content, flags=re.MULTILINE)
                   if path.suffix == ".php":
-                      updated = re.sub(r"(define\(\s*\x27OWPD_VERSION\x27\s*,\s*\x27)[^\x27]+(\x27\s*\)\s*;)", rf"\g<1>{full_ver}\g<2>", updated)
+                      updated = re.sub(
+                          r"(define\(\s*'OWPD_VERSION'\s*,\s*')[^']+('\s*\)\s*;)",
+                          rf"\g<1>{full_ver}\g<2>",
+                          updated
+                      )
                   if updated != content:
                       path.write_text(updated, encoding="utf-8")
 
@@ -140,7 +147,11 @@ jobs:
                   clean_text = re.sub(r"^\s*/\*[\s\S]*?\*/\s*", "", raw_text)
                   data = json.loads(clean_text)
                   if "_meta" in data and isinstance(data["_meta"], dict):
-                      data["_meta"]["message"] = re.sub(r"(Version:\s*)[^|\"\x27]+", rf"\g<1>{full_ver} ", data["_meta"]["message"]).strip()
+                      data["_meta"]["message"] = re.sub(
+                          r"(Version:\s*)[^|\"']+",
+                          rf"\g<1>{full_ver} ",
+                          data["_meta"]["message"]
+                      ).strip()
                   msg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
           manifest_path = pathlib.Path("extension/manifest.json")
@@ -155,9 +166,9 @@ jobs:
               f.write(f"tag={tag}\n")
               f.write(f"full_version={full_ver}\n")
               f.write(f"manifest_version={manifest_ver}\n")
-          '
+          EOF
 
-      - name: Commit bumped versions, changelogs & push Tag
+      - name: Commit bumped versions, changelog.json & push Tag
         env:
           FULL_VERSION: ${{ steps.meta.outputs.full_version }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
@@ -166,7 +177,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [[ -n $(git status -s) ]]; then
             git add .
-            git commit -m "chore(release): bump version & changelog to ${FULL_VERSION}"
+            git commit -m "chore(release): bump version to ${FULL_VERSION}"
           fi
           git tag -f "${RELEASE_TAG}"
           git push origin HEAD:main
