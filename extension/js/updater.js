@@ -1,7 +1,7 @@
 /**
  * OWPD Remote Updates Controller
  * Free: Individual Core, Plugin, Theme & Translation updates
- * Pro / Ultimate: Checkbox multi-select & batch updates
+ * Pro / Ultimate: Checkbox multi-select & batch updates with live progress
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
@@ -48,7 +48,7 @@
     return btoa(binary);
   }
 
-  // Fallback-Stecker-Icon (analog zu WordPress update-core.php)
+  // Fallback-Icons (analog zu WordPress update-core.php)
   const FALLBACK_PLUGIN_SVG = `
     <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
       <path d="M16 7V3h-2v4h-4V3H8v4H6v5c0 2.97 2.16 5.43 5 5.91V21h2v-3.09c2.84-.48 5-2.94 5-5.91V7h-2z"/>
@@ -67,7 +67,7 @@
     </svg>
   `;
 
-  // Laufzeit-State pro Site (Auswahl & laufende Updates)
+  // Laufzeit-State pro Site (Auswahl, Warteschlange & Live-Fortschritt)
   const siteStates = new Map();
   let unloadGuardBound = false;
 
@@ -76,8 +76,11 @@
       siteStates.set(siteId, {
         selectedPlugins: new Set(),
         selectedThemes: new Set(),
-        updatingKeys: new Set(), // z. B. "core:core", "plugin:akismet/akismet.php", "theme:bricks", "translations:translations"
+        updatingKeys: new Set(),
+        queuedKeys: new Set(),
+        completedKeys: new Set(),
         errorsByKey: new Map(),
+        progress: null, // { current: number, total: number, label: string, successCount: number, failCount: number, phase: 'running'|'syncing'|'done'|'error' }
       });
     }
     return siteStates.get(siteId);
@@ -85,7 +88,9 @@
 
   function isAnySiteUpdating() {
     for (const st of siteStates.values()) {
-      if (st.updatingKeys.size > 0) return true;
+      if (st.updatingKeys.size > 0 || (st.progress && (st.progress.phase === 'running' || st.progress.phase === 'syncing'))) {
+        return true;
+      }
     }
     return false;
   }
@@ -136,13 +141,122 @@
     });
   }
 
+  function renderLiveProgressHtml(st) {
+    const p = st.progress;
+    if (!p || p.total <= 0) return '';
+
+    let pct = 0;
+    let statusText = '';
+    let barColor = 'var(--accent, #e8501f)';
+    let textColor = 'var(--text-main)';
+
+    if (p.phase === 'running') {
+      // Aktiver Schritt zählt halb (Start bis Abschluss), damit der Balken sofort sichtbar anläuft
+      const effectiveStep = Math.max(0.25, (p.current - 1) + 0.5);
+      pct = Math.min(95, Math.round((effectiveStep / p.total) * 100));
+      statusText = t(
+        'updProgressStep',
+        'Aktualisiere ($1 / $2): $3…',
+        [p.current, p.total, p.label]
+      );
+    } else if (p.phase === 'syncing') {
+      pct = 96;
+      statusText = t(
+        'updProgressSyncing',
+        'Updates installiert – aktualisiere Seitenstatus & Sicherheits-Check…'
+      );
+    } else if (p.phase === 'done') {
+      pct = 100;
+      barColor = 'var(--success, #16a34a)';
+      textColor = 'var(--success, #16a34a)';
+      statusText = t(
+        'updProgressDone',
+        '✓ Alle $1 Update(s) erfolgreich abgeschlossen.',
+        [p.successCount]
+      );
+    } else if (p.phase === 'error') {
+      pct = 100;
+      barColor = p.successCount > 0 ? 'var(--warning, #d97706)' : 'var(--danger, #dc2626)';
+      textColor = barColor;
+      statusText = p.successCount > 0
+        ? t('updProgressPartial', '⚠ $1 aktualisiert, $2 fehlgeschlagen.', [p.successCount, p.failCount])
+        : t('updProgressFailed', '✕ Update fehlgeschlagen.');
+    }
+
+    const countersHtml = (p.successCount > 0 || p.failCount > 0)
+      ? `<span style="margin-left:0.8rem;opacity:0.85;">(${p.successCount > 0 ? `✓ ${p.successCount}` : ''}${p.successCount > 0 && p.failCount > 0 ? ' · ' : ''}${p.failCount > 0 ? `✕ ${p.failCount}` : ''})</span>`
+      : '';
+
+    return `
+      <div class="owpd-upd-progress" id="owpd-upd-progress">
+        <div class="owpd-upd-progress__track">
+          <div class="owpd-upd-progress__bar" style="width:${pct}%;background:${barColor};"></div>
+        </div>
+        <div class="owpd-upd-progress__meta" style="color:${textColor};">
+          <span class="owpd-upd-progress__label">
+            ${p.phase === 'running' || p.phase === 'syncing' ? '<span class="owpd-upd-pulse"></span>' : ''}
+            <span>${escapeHtml(statusText)}</span>
+            ${countersHtml}
+          </span>
+          <span class="owpd-upd-progress__pct">${pct}%</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRowActionContent(key, st, defaultLabel, disabledAttr) {
+    const updating = st.updatingKeys.has(key);
+    const queued = st.queuedKeys.has(key);
+    const completed = st.completedKeys.has(key);
+
+    if (updating) {
+      return `
+        <span class="owpd-upd-status-pill owpd-upd-status-pill--running">
+          <span class="owpd-upd-pulse"></span>
+          <span>${escapeHtml(t('updActionUpdating', 'Aktualisiere…'))}</span>
+        </span>
+      `;
+    }
+
+    if (queued) {
+      return `
+        <span class="owpd-upd-status-pill owpd-upd-status-pill--queued">
+          ${escapeHtml(t('updActionQueued', 'In Warteschlange'))}
+        </span>
+      `;
+    }
+
+    if (completed) {
+      return `
+        <span class="owpd-upd-status-pill owpd-upd-status-pill--done">
+          ✓ ${escapeHtml(t('updActionDone', 'Aktualisiert'))}
+        </span>
+      `;
+    }
+
+    const [type, ...rest] = key.split(':');
+    const target = rest.join(':');
+
+    return `
+      <button
+        type="button"
+        class="owpd-btn owpd-btn--sm"
+        data-upd-single-type="${escapeHtml(type)}"
+        data-upd-single-target="${escapeHtml(target)}"
+        ${disabledAttr}
+      >
+        ${escapeHtml(defaultLabel)}
+      </button>
+    `;
+  }
+
   async function executeSingleUpdateRequest(site, type, target) {
     const cleanUrl = String(site.url || '').trim().replace(/\/+$/, '');
     const endpoint = `${cleanUrl}/wp-json/owpd/v1/updates/run`;
     const token = encodeBasicAuth(site.username, site.appPassword);
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 120000); // 2 Min. Timeout pro Einzel-Update
+    const timer = setTimeout(() => controller.abort(), 120000);
 
     try {
       const res = await fetch(endpoint, {
@@ -205,7 +319,6 @@
     const dateLocale = uiLang.startsWith('de') ? 'de-DE' : 'en-US';
     const formattedDate = site.lastChecked ? new Date(site.lastChecked).toLocaleString(dateLocale) : '–';
 
-    // Nicht mit Companion verbunden -> Hinweis-Karte
     if (!site.companionActive) {
       containerEl.innerHTML = `
         <div class="owpd-detail-card">
@@ -243,7 +356,11 @@
       themesList.length +
       translationsList.length;
 
-    const isBusy = st.updatingKeys.size > 0;
+    const isBusy =
+      st.updatingKeys.size > 0 ||
+      Boolean(st.progress && (st.progress.phase === 'running' || st.progress.phase === 'syncing'));
+
+    const progressHtml = renderLiveProgressHtml(st);
 
     // Alles aktuell
     if (totalUpdates === 0) {
@@ -260,6 +377,7 @@
               ${escapeHtml(t('testStatusNow', 'Status jetzt testen'))}
             </button>
           </div>
+          ${progressHtml}
           <div style="color:var(--success);font-size:1.35rem;font-weight:500;">
             ${escapeHtml(t('allUpToDateMsg', '✓ Alle Plugins, Themes und Core sind auf dem neuesten Stand.'))}
           </div>
@@ -274,6 +392,7 @@
     if (hasCore) {
       const key = 'core:core';
       const updating = st.updatingKeys.has(key);
+      const completed = st.completedKeys.has(key);
       const err = st.errorsByKey.get(key);
       coreSectionHtml = `
         <section class="owpd-upd-section">
@@ -284,7 +403,7 @@
             </h3>
           </div>
           <div class="owpd-upd-table">
-            <div class="owpd-upd-row ${updating ? 'is-updating' : ''} ${err ? 'is-error' : ''}">
+            <div class="owpd-upd-row ${updating ? 'is-updating' : ''} ${completed ? 'is-done' : ''} ${err ? 'is-error' : ''}">
               <div class="owpd-upd-row__left">
                 ${renderIconBox('', FALLBACK_CORE_SVG)}
                 <div class="owpd-upd-row__info">
@@ -296,15 +415,7 @@
                 </div>
               </div>
               <div class="owpd-upd-row__right">
-                <button
-                  type="button"
-                  class="owpd-btn owpd-btn--sm"
-                  data-upd-single-type="core"
-                  data-upd-single-target="core"
-                  ${isBusy ? 'disabled' : ''}
-                >
-                  ${escapeHtml(updating ? t('updActionUpdating', 'Aktualisiere…') : t('updBatchCore', 'WordPress aktualisieren'))}
-                </button>
+                ${renderRowActionContent(key, st, t('updBatchCore', 'WordPress aktualisieren'), isBusy ? 'disabled' : '')}
               </div>
             </div>
           </div>
@@ -343,6 +454,7 @@
           const target = resolvePluginTarget(p);
           const key = `plugin:${target}`;
           const updating = st.updatingKeys.has(key);
+          const completed = st.completedKeys.has(key);
           const err = st.errorsByKey.get(key);
           const checked = st.selectedPlugins.has(target);
           const testedHint = p.tested
@@ -350,7 +462,7 @@
             : '';
 
           return `
-            <div class="owpd-upd-row ${updating ? 'is-updating' : ''} ${err ? 'is-error' : ''}">
+            <div class="owpd-upd-row ${updating ? 'is-updating' : ''} ${completed ? 'is-done' : ''} ${err ? 'is-error' : ''}">
               <div class="owpd-upd-row__left">
                 ${
                   hasPro
@@ -367,15 +479,7 @@
                 </div>
               </div>
               <div class="owpd-upd-row__right">
-                <button
-                  type="button"
-                  class="owpd-btn owpd-btn--sm"
-                  data-upd-single-type="plugin"
-                  data-upd-single-target="${escapeHtml(target)}"
-                  ${isBusy || !target ? 'disabled' : ''}
-                >
-                  ${escapeHtml(updating ? t('updActionUpdating', 'Aktualisiere…') : t('updActionSingle', 'Aktualisieren'))}
-                </button>
+                ${renderRowActionContent(key, st, t('updActionSingle', 'Aktualisieren'), isBusy || !target ? 'disabled' : '')}
               </div>
             </div>
           `;
@@ -439,11 +543,12 @@
           const slug = String(th.slug || th.name || '');
           const key = `theme:${slug}`;
           const updating = st.updatingKeys.has(key);
+          const completed = st.completedKeys.has(key);
           const err = st.errorsByKey.get(key);
           const checked = st.selectedThemes.has(slug);
 
           return `
-            <div class="owpd-upd-row ${updating ? 'is-updating' : ''} ${err ? 'is-error' : ''}">
+            <div class="owpd-upd-row ${updating ? 'is-updating' : ''} ${completed ? 'is-done' : ''} ${err ? 'is-error' : ''}">
               <div class="owpd-upd-row__left">
                 ${
                   hasPro
@@ -460,15 +565,7 @@
                 </div>
               </div>
               <div class="owpd-upd-row__right">
-                <button
-                  type="button"
-                  class="owpd-btn owpd-btn--sm"
-                  data-upd-single-type="theme"
-                  data-upd-single-target="${escapeHtml(slug)}"
-                  ${isBusy || !slug ? 'disabled' : ''}
-                >
-                  ${escapeHtml(updating ? t('updActionUpdating', 'Aktualisiere…') : t('updActionSingle', 'Aktualisieren'))}
-                </button>
+                ${renderRowActionContent(key, st, t('updActionSingle', 'Aktualisieren'), isBusy || !slug ? 'disabled' : '')}
               </div>
             </div>
           `;
@@ -506,13 +603,14 @@
     if (translationsList.length > 0) {
       const key = 'translations:translations';
       const updating = st.updatingKeys.has(key);
+      const completed = st.completedKeys.has(key);
       const err = st.errorsByKey.get(key);
 
       const trRows = translationsList
         .map((tr) => {
           const targetName = tr.slug ? `${tr.slug} (${tr.type || 'plugin'})` : 'WordPress Core';
           return `
-            <div class="owpd-upd-row ${updating ? 'is-updating' : ''}">
+            <div class="owpd-upd-row ${updating ? 'is-updating' : ''} ${completed ? 'is-done' : ''}">
               <div class="owpd-upd-row__left">
                 <div class="owpd-upd-row__info">
                   <div class="owpd-upd-row__name">${escapeHtml(targetName)}</div>
@@ -533,15 +631,12 @@
               <span>${escapeHtml(t('updSectionTranslations', 'Übersetzungen'))}</span>
               <span class="owpd-badge owpd-badge--neutral">${translationsList.length}</span>
             </h3>
-            <button
-              type="button"
-              class="owpd-btn owpd-btn--sm"
-              data-upd-single-type="translations"
-              data-upd-single-target="translations"
-              ${isBusy ? 'disabled' : ''}
-            >
-              ${escapeHtml(updating ? t('updActionUpdating', 'Aktualisiere…') : t('updBatchTranslations', 'Übersetzungen aktualisieren ($1)', [translationsList.length]))}
-            </button>
+            ${renderRowActionContent(
+              key,
+              st,
+              t('updBatchTranslations', 'Übersetzungen aktualisieren ($1)', [translationsList.length]),
+              isBusy ? 'disabled' : ''
+            )}
           </div>
           <div class="owpd-upd-table">
             ${trRows}
@@ -577,6 +672,8 @@
           </div>
         </div>
 
+        ${progressHtml}
+
         ${coreSectionHtml}
         ${pluginsSectionHtml}
         ${themesSectionHtml}
@@ -587,9 +684,9 @@
     attachImageFallbacks(containerEl);
     bindRefreshButton(containerEl, site, onSiteUpdated);
 
-    // Warteschlange ausführen
+    // Warteschlange mit Live-Fortschritt ausführen
     async function runQueue(tasks) {
-      if (!tasks.length || st.updatingKeys.size > 0) return;
+      if (!tasks.length || isBusy) return;
 
       // owpd-companion selbst immer als allerletztes Update ausführen
       const sortedTasks = [...tasks].sort((a, b) => {
@@ -599,19 +696,37 @@
         return aSelf ? 1 : -1;
       });
 
+      st.completedKeys.clear();
+      st.queuedKeys.clear();
+      sortedTasks.forEach((task) => {
+        st.queuedKeys.add(`${task.type}:${task.target}`);
+      });
+
       let successCount = 0;
       let failCount = 0;
 
-      for (const task of sortedTasks) {
+      for (let i = 0; i < sortedTasks.length; i++) {
+        const task = sortedTasks[i];
         const key = `${task.type}:${task.target}`;
+
+        st.queuedKeys.delete(key);
         st.errorsByKey.delete(key);
         st.updatingKeys.add(key);
+        st.progress = {
+          current: i + 1,
+          total: sortedTasks.length,
+          label: task.label || task.target,
+          successCount,
+          failCount,
+          phase: 'running',
+        };
         syncUnloadGuard();
         renderSection(containerEl, site, options);
 
         try {
           await executeSingleUpdateRequest(site, task.type, task.target);
           successCount++;
+          st.completedKeys.add(key);
           if (task.type === 'plugin') st.selectedPlugins.delete(task.target);
           if (task.type === 'theme') st.selectedThemes.delete(task.target);
         } catch (err) {
@@ -619,6 +734,14 @@
           st.errorsByKey.set(key, err.message || 'Update failed');
         } finally {
           st.updatingKeys.delete(key);
+          st.progress = {
+            current: i + 1,
+            total: sortedTasks.length,
+            label: task.label || task.target,
+            successCount,
+            failCount,
+            phase: i + 1 < sortedTasks.length ? 'running' : (successCount > 0 ? 'syncing' : 'error'),
+          };
           syncUnloadGuard();
           renderSection(containerEl, site, options);
         }
@@ -637,22 +760,67 @@
       if (successCount > 0 && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
         try {
           const res = await chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: site.id });
+          st.completedKeys.clear();
+          st.progress = {
+            current: sortedTasks.length,
+            total: sortedTasks.length,
+            label: '',
+            successCount,
+            failCount,
+            phase: failCount > 0 ? 'error' : 'done',
+          };
+          syncUnloadGuard();
+
           if (res && res.site) {
             onSiteUpdated(res.site);
+          } else {
+            renderSection(containerEl, site, options);
           }
+
+          // Erfolgsmeldung nach 6 Sekunden sanft ausblenden
+          setTimeout(() => {
+            if (st.progress && (st.progress.phase === 'done' || st.progress.phase === 'error')) {
+              st.progress = null;
+              renderSection(containerEl, res?.site || site, options);
+            }
+          }, 6000);
         } catch (_) {
-          // Storage-Listener im Dashboard aktualisiert automatisch nach
+          st.progress = {
+            current: sortedTasks.length,
+            total: sortedTasks.length,
+            label: '',
+            successCount,
+            failCount,
+            phase: failCount > 0 ? 'error' : 'done',
+          };
+          syncUnloadGuard();
+          renderSection(containerEl, site, options);
         }
+      } else {
+        syncUnloadGuard();
       }
     }
 
     // Einzel-Update Buttons (Free & Pro)
     containerEl.querySelectorAll('[data-upd-single-target]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        runQueue([{
-          type: btn.dataset.updSingleType,
-          target: btn.dataset.updSingleTarget,
-        }]);
+        const type = btn.dataset.updSingleType;
+        const target = btn.dataset.updSingleTarget;
+        let label = target;
+
+        if (type === 'core') {
+          label = `WordPress ${site.newWpVersion || 'Core'}`;
+        } else if (type === 'plugin') {
+          const found = pluginsList.find((p) => resolvePluginTarget(p) === target);
+          label = found ? (found.name || found.slug) : target;
+        } else if (type === 'theme') {
+          const found = themesList.find((th) => String(th.slug || th.name || '') === target);
+          label = found ? (found.name || found.slug) : target;
+        } else if (type === 'translations') {
+          label = t('updSectionTranslations', 'Übersetzungen');
+        }
+
+        runQueue([{ type, target, label }]);
       });
     });
 
@@ -701,12 +869,20 @@
           const chosen = st.selectedPlugins.size > 0
             ? pluginsList.filter((p) => st.selectedPlugins.has(resolvePluginTarget(p)))
             : pluginsList;
-          runQueue(chosen.map((p) => ({ type: 'plugin', target: resolvePluginTarget(p) })));
+          runQueue(chosen.map((p) => ({
+            type: 'plugin',
+            target: resolvePluginTarget(p),
+            label: p.name || p.slug,
+          })));
         } else if (groupType === 'theme') {
           const chosen = st.selectedThemes.size > 0
             ? themesList.filter((th) => st.selectedThemes.has(String(th.slug || th.name || '')))
             : themesList;
-          runQueue(chosen.map((th) => ({ type: 'theme', target: String(th.slug || th.name || '') })));
+          runQueue(chosen.map((th) => ({
+            type: 'theme',
+            target: String(th.slug || th.name || ''),
+            label: th.name || th.slug,
+          })));
         }
       });
     });
@@ -718,10 +894,30 @@
         return;
       }
       const allTasks = [];
-      if (hasCore) allTasks.push({ type: 'core', target: 'core' });
-      pluginsList.forEach((p) => allTasks.push({ type: 'plugin', target: resolvePluginTarget(p) }));
-      themesList.forEach((th) => allTasks.push({ type: 'theme', target: String(th.slug || th.name || '') }));
-      if (translationsList.length > 0) allTasks.push({ type: 'translations', target: 'translations' });
+      if (hasCore) {
+        allTasks.push({
+          type: 'core',
+          target: 'core',
+          label: `WordPress ${site.newWpVersion || 'Core'}`,
+        });
+      }
+      pluginsList.forEach((p) => allTasks.push({
+        type: 'plugin',
+        target: resolvePluginTarget(p),
+        label: p.name || p.slug,
+      }));
+      themesList.forEach((th) => allTasks.push({
+        type: 'theme',
+        target: String(th.slug || th.name || ''),
+        label: th.name || th.slug,
+      }));
+      if (translationsList.length > 0) {
+        allTasks.push({
+          type: 'translations',
+          target: 'translations',
+          label: t('updSectionTranslations', 'Übersetzungen'),
+        });
+      }
       runQueue(allTasks);
     });
   }
