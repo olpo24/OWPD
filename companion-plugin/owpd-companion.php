@@ -22,6 +22,7 @@ define( 'OWPD_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 require_once OWPD_PLUGIN_DIR . 'includes/auth.php';
 require_once OWPD_PLUGIN_DIR . 'includes/filemanager.php';
 require_once OWPD_PLUGIN_DIR . 'includes/status.php';
+require_once OWPD_PLUGIN_DIR . 'includes/updater.php';
 require_once OWPD_PLUGIN_DIR . 'includes/login.php';
 require_once OWPD_PLUGIN_DIR . 'includes/backup.php';
 
