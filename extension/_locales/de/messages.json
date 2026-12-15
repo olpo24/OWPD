@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "message": "OWPD - Olpo's WordPressDock | Version: 1.0.0 | Author: Ole Poetter (https://olpo.de)"
+    "message": "OWPD - Olpo's WordPressDock | Version: 1.1.0 | Author: Ole Poetter (https://olpo.de)"
   },
   "extName": {
     "message": "Olpo's WordPressDock"
@@ -858,7 +858,7 @@
     "message": "Aktualisiere…"
   },
   "updActionDone": {
-    "message": "✓ Aktualisiert"
+    "message": "Aktualisiert"
   },
   "updTestedWithWp": {
     "message": "Kompatibel mit WP $VER$",
@@ -899,9 +899,15 @@
   "updProgressStep": {
     "message": "Aktualisiere ($CURRENT$ / $TOTAL$): $ITEM$…",
     "placeholders": {
-      "current": { "content": "$1" },
-      "total": { "content": "$2" },
-      "item": { "content": "$3" }
+      "current": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "item": {
+        "content": "$3"
+      }
     }
   },
   "updProgressSyncing": {
@@ -910,14 +916,20 @@
   "updProgressDone": {
     "message": "✓ Alle $COUNT$ Update(s) erfolgreich abgeschlossen.",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "updProgressPartial": {
     "message": "⚠ $OK$ aktualisiert, $ERR$ fehlgeschlagen.",
     "placeholders": {
-      "ok": { "content": "$1" },
-      "err": { "content": "$2" }
+      "ok": {
+        "content": "$1"
+      },
+      "err": {
+        "content": "$2"
+      }
     }
   },
   "updProgressFailed": {
@@ -925,8 +937,5 @@
   },
   "updActionQueued": {
     "message": "In Warteschlange"
-  },
-  "updActionDone": {
-    "message": "Aktualisiert"
   }
 }

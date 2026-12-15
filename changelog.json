@@ -1,5 +1,40 @@
 [
   {
+    "version": "1.1.0",
+    "date": "2026-12-15",
+    "prerelease": false,
+    "changes": {
+      "added": [],
+      "improved": [
+        "Merge pull request #1 from olpo24/dev",
+        "Refresh update transients for core, plugins, and themes",
+        "Update updater.php",
+        "Add update progress messages to messages.json",
+        "Add German localization for update messages",
+        "Add styles for remote updates progress bar and pills",
+        "Update updater.js",
+        "Update dashboard.js",
+        "Refactor renderDetailUpdatesSection for clarity",
+        "Update dashboard.html",
+        "Refactor update request handling in updater.js",
+        "Add OWPD Remote Updates Controller",
+        "Add styles for remote updates section",
+        "Add multiple update messages to messages.json",
+        "Update messages.json",
+        "Add updater module to companion plugin",
+        "Add remote updater module for WordPress",
+        "Refactor status.php for improved plugin status handling",
+        "Add 'dev' branch to sync-bundle workflow",
+        "Update sync-bundle.yml",
+        "Add GitHub Actions workflow to build codebase bundle",
+        "Delete .github/workflows/sync-gdrive.yml",
+        "Fix syntax for Python heredoc in workflow file",
+        "Add workflow to sync codebase to Google Drive"
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "1.0.0",
     "date": "2026-12-10",
     "prerelease": false,

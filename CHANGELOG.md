@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.1.0] - 2026-12-15
+
+- Improved: Merge pull request #1 from olpo24/dev
+- Improved: Refresh update transients for core, plugins, and themes
+- Improved: Update updater.php
+- Improved: Add update progress messages to messages.json
+- Improved: Add German localization for update messages
+- Improved: Add styles for remote updates progress bar and pills
+- Improved: Update updater.js
+- Improved: Update dashboard.js
+- Improved: Refactor renderDetailUpdatesSection for clarity
+- Improved: Update dashboard.html
+- Improved: Refactor update request handling in updater.js
+- Improved: Add OWPD Remote Updates Controller
+- Improved: Add styles for remote updates section
+- Improved: Add multiple update messages to messages.json
+- Improved: Update messages.json
+- Improved: Add updater module to companion plugin
+- Improved: Add remote updater module for WordPress
+- Improved: Refactor status.php for improved plugin status handling
+- Improved: Add 'dev' branch to sync-bundle workflow
+- Improved: Update sync-bundle.yml
+- Improved: Add GitHub Actions workflow to build codebase bundle
+- Improved: Delete .github/workflows/sync-gdrive.yml
+- Improved: Fix syntax for Python heredoc in workflow file
+- Improved: Add workflow to sync codebase to Google Drive
+
 ## [1.0.0] - 2026-12-10
 
 - Improved: Refactor version handling in release workflow
