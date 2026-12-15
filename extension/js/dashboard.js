@@ -3,7 +3,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 1.0.0
+ * Version: 1.1.0
  * Copyright (c) 2026 Ole Poetter (https://olpo.de)
  * License: MIT (see LICENSE file)
  */
@@ -1265,92 +1265,26 @@
   }
 
   function renderDetailUpdatesSection(site) {
-  const detailsEl = document.getElementById('modal-live-details');
-  if (!detailsEl) return;
+    const detailsEl = document.getElementById('modal-live-details');
+    if (!detailsEl) return;
 
-  if (!site || !site.id) {
-    detailsEl.innerHTML = '';
-    return;
-  }
-
-  if (window.OWPDUpdater && typeof window.OWPDUpdater.renderSection === 'function') {
-    window.OWPDUpdater.renderSection(detailsEl, site, {
-      hasPro: hasProOrUltimate(),
-      onPromptUpgrade: (label, requiredPlan) => promptUpgrade(label, requiredPlan),
-      onNotify: (msg, type) => showToast(msg, type),
-      onSiteUpdated: (updatedSite) => {
-        if (updatedSite && updatedSite.id === state.activeDetailSiteId) {
-          openSiteDetail(updatedSite, { tab: 'updates' });
-        }
-      },
-    });
-  }
-}
-    const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
-    const dateLocale = uiLang.startsWith('de') ? 'de-DE' : 'en-US';
-    const formattedDate = site.lastChecked ? new Date(site.lastChecked).toLocaleString(dateLocale) : '–';
-
-    if (!site.companionActive) {
-      detailsEl.innerHTML = `
-        <div class="owpd-detail-card">
-          <strong style="font-size: 1.45rem; margin-bottom: 0.8rem;">${escapeHtml(t('pendingUpdatesTitle', 'Ausstehende Updates'))}</strong>
-          <div style="font-size: 1.3rem; color: var(--text-muted);">
-            ${escapeHtml(t('companionHint', 'Connect OWPD Companion with an Application Password to view live updates, security audits, and create backups.'))}
-          </div>
-        </div>
-      `;
+    if (!site || !site.id) {
+      detailsEl.innerHTML = '';
       return;
     }
 
-    const coreItem = site.coreUpdate
-      ? `<li><span><strong>WordPress Core</strong></span><span>${escapeHtml(site.wpVersion)} → <strong>${escapeHtml(site.newWpVersion)}</strong></span></li>`
-      : '';
-
-    const pluginItems = (site.pluginsUpdates || [])
-      .map((p) => `<li><span>Plugin: <strong>${escapeHtml(p.name)}</strong></span><span>${escapeHtml(p.version)} → <strong>${escapeHtml(p.new_version)}</strong></span></li>`)
-      .join('');
-
-    const themeItems = (site.themesUpdates || [])
-      .map((tItem) => `<li><span>Theme: <strong>${escapeHtml(tItem.name)}</strong></span><span>${escapeHtml(tItem.version)} → <strong>${escapeHtml(tItem.new_version)}</strong></span></li>`)
-      .join('');
-
-    const translationItems = (site.translationsUpdates || [])
-      .map((tr) => {
-        const targetName = tr.slug ? `${tr.slug} (${tr.type || 'plugin'})` : 'WordPress Core';
-        return `<li><span>Translation: <strong>${escapeHtml(targetName)}</strong> [${escapeHtml(tr.language)}]</span><span>→ <strong>${escapeHtml(tr.version || 'neu')}</strong></span></li>`;
-      })
-      .join('');
-
-    const allItems = coreItem + pluginItems + themeItems + translationItems;
-
-    detailsEl.innerHTML = `
-      <div class="owpd-detail-card">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.4rem;">
-          <div>
-            <strong style="font-size: 1.45rem;">${escapeHtml(t('pendingUpdatesTitle', 'Ausstehende Updates'))}</strong>
-            <div style="font-size: 1.2rem; color: var(--text-muted); margin-top: 0.2rem;">
-              ${escapeHtml(t('lastCheck', 'Letzter Check: $1', [formattedDate]))}
-            </div>
-          </div>
-          <button type="button" id="updates-btn-refresh" class="owpd-btn owpd-btn--sm">↻ ${escapeHtml(t('testStatusNow', 'Jetzt prüfen'))}</button>
-        </div>
-        ${
-          allItems
-            ? `<ul class="owpd-update-list">${allItems}</ul>`
-            : `<div style="color: var(--success); font-size: 1.3rem;">✓ ${escapeHtml(t('allUpToDateMsg', 'Alles ist auf dem neuesten Stand.'))}</div>`
-        }
-      </div>
-    `;
-
-    document.getElementById('updates-btn-refresh')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      const res = await chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: site.id });
-      btn.disabled = false;
-      if (res && res.site) {
-        openSiteDetail(res.site, { tab: 'updates' });
-      }
-    });
+    if (window.OWPDUpdater && typeof window.OWPDUpdater.renderSection === 'function') {
+      window.OWPDUpdater.renderSection(detailsEl, site, {
+        hasPro: hasProOrUltimate(),
+        onPromptUpgrade: (label, requiredPlan) => promptUpgrade(label, requiredPlan),
+        onNotify: (msg, type) => showToast(msg, type),
+        onSiteUpdated: (updatedSite) => {
+          if (updatedSite && updatedSite.id === state.activeDetailSiteId) {
+            openSiteDetail(updatedSite, { tab: 'updates' });
+          }
+        },
+      });
+    }
   }
 
   function openSiteDetail(site = null, options = {}) {
@@ -1994,7 +1928,7 @@
         }));
 
         const payload = {
-          version: '0.6.5-beta',
+          version: '1.1.0',
           exportedAt: new Date().toISOString(),
           credentialsStripped: true,
           sites: sanitizedSites,
