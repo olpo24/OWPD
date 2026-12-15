@@ -138,8 +138,40 @@
 
   async function executeSingleUpdateRequest(site, type, target) {
     const cleanUrl = String(site.url || '').trim().replace(/\/+$/, '');
-    const endpoint = `${cleanUrl}/wp-json/owpd/v1/updates/run`; const token = encodeBasicAuth(site.username, site.appPassword);  const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 120000); // 2 Min. Timeout pro Einzel-Update  try { const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Basic ${token}`,
-          'X-OWPD-Authorization': `Basic ${token}`, }, body: JSON.stringify({ type, target }), signal: controller.signal, });  let data = null; try { data = await res.json(); } catch (_) { data = null; }  if (res.status === 404 && data && data.code === 'rest_no_route') { throw new Error( t('updCompanionVersionHint', 'Please update the OWPD Companion plugin on this site to use remote updates.') ); }  if (!res.ok \vert{}\vert{} !data \vert{}\vert{} data.ok === false) { const msg = (data && data.message) ? data.message : `HTTP ${res.status}`;
+    const endpoint = `${cleanUrl}/wp-json/owpd/v1/updates/run`;
+    const token = encodeBasicAuth(site.username, site.appPassword);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 120000); // 2 Min. Timeout pro Einzel-Update
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Basic ${token}`,
+          'X-OWPD-Authorization': `Basic ${token}`,
+        },
+        body: JSON.stringify({ type, target }),
+        signal: controller.signal,
+      });
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = null;
+      }
+
+      if (res.status === 404 && data && data.code === 'rest_no_route') {
+        throw new Error(
+          t('updCompanionVersionHint', 'Please update the OWPD Companion plugin on this site to use remote updates.')
+        );
+      }
+
+      if (!res.ok || !data || data.ok === false) {
+        const msg = (data && data.message) ? data.message : `HTTP ${res.status}`;
         throw new Error(msg);
       }
 
@@ -329,7 +361,7 @@
                 <div class="owpd-upd-row__info">
                   <div class="owpd-upd-row__name">${escapeHtml(p.name || p.slug)}</div>
                   <div class="owpd-upd-row__meta">
-                    ${escapeHtml(p.version || '–')} → <strong style="color:var(--text-main);">${escapeHtml(p.new_version \vert{}\vert{} 'neu')}</strong>${testedHint}
+                    ${escapeHtml(p.version || '–')} → <strong style="color:var(--text-main);">${escapeHtml(p.new_version || 'neu')}</strong>${testedHint}
                   </div>
                   ${err ? `<div class="owpd-upd-row__error">✕ ${escapeHtml(err)}</div>` : ''}
                 </div>
@@ -363,12 +395,14 @@
               data-upd-batch-group="plugin"
               ${isBusy ? 'disabled' : ''}
             >
-              <span>${escapeHtml(groupBtnLabel)}</span>${!hasPro ? '<span class="owpd-badge owpd-badge--pro-locked" style="padding:0.1rem 0.45rem;font-size:0.95rem;">PRO</span>' : ''}
+              <span>${escapeHtml(groupBtnLabel)}</span>
+              ${!hasPro ? '<span class="owpd-badge owpd-badge--pro-locked" style="padding:0.1rem 0.45rem;font-size:0.95rem;">PRO</span>' : ''}
             </button>
           </div>
           <div class="owpd-upd-table">
             ${selectBar('top')}
-            ${pluginRows}${selectBar('bottom')}
+            ${pluginRows}
+            ${selectBar('bottom')}
           </div>
         </section>
       `;
@@ -454,12 +488,14 @@
               data-upd-batch-group="theme"
               ${isBusy ? 'disabled' : ''}
             >
-              <span>${escapeHtml(groupBtnLabel)}</span>${!hasPro ? '<span class="owpd-badge owpd-badge--pro-locked" style="padding:0.1rem 0.45rem;font-size:0.95rem;">PRO</span>' : ''}
+              <span>${escapeHtml(groupBtnLabel)}</span>
+              ${!hasPro ? '<span class="owpd-badge owpd-badge--pro-locked" style="padding:0.1rem 0.45rem;font-size:0.95rem;">PRO</span>' : ''}
             </button>
           </div>
           <div class="owpd-upd-table">
             ${selectBar('top')}
-            ${themeRows}${selectBar('bottom')}
+            ${themeRows}
+            ${selectBar('bottom')}
           </div>
         </section>
       `;
@@ -508,7 +544,8 @@
             </button>
           </div>
           <div class="owpd-upd-table">
-            ${trRows}${err ? `<div style="padding:0.8rem 1.1rem;" class="owpd-upd-row__error">✕ ${escapeHtml(err)}</div>` : ''}
+            ${trRows}
+            ${err ? `<div style="padding:0.8rem 1.1rem;" class="owpd-upd-row__error">✕ ${escapeHtml(err)}</div>` : ''}
           </div>
         </section>
       `;
@@ -540,4 +577,171 @@
           </div>
         </div>
 
-        ${
+        ${coreSectionHtml}
+        ${pluginsSectionHtml}
+        ${themesSectionHtml}
+        ${translationsSectionHtml}
+      </div>
+    `;
+
+    attachImageFallbacks(containerEl);
+    bindRefreshButton(containerEl, site, onSiteUpdated);
+
+    // Warteschlange ausführen
+    async function runQueue(tasks) {
+      if (!tasks.length || st.updatingKeys.size > 0) return;
+
+      // owpd-companion selbst immer als allerletztes Update ausführen
+      const sortedTasks = [...tasks].sort((a, b) => {
+        const aSelf = a.type === 'plugin' && a.target.startsWith('owpd-companion/');
+        const bSelf = b.type === 'plugin' && b.target.startsWith('owpd-companion/');
+        if (aSelf === bSelf) return 0;
+        return aSelf ? 1 : -1;
+      });
+
+      let successCount = 0;
+      let failCount = 0;
+
+      for (const task of sortedTasks) {
+        const key = `${task.type}:${task.target}`;
+        st.errorsByKey.delete(key);
+        st.updatingKeys.add(key);
+        syncUnloadGuard();
+        renderSection(containerEl, site, options);
+
+        try {
+          await executeSingleUpdateRequest(site, task.type, task.target);
+          successCount++;
+          if (task.type === 'plugin') st.selectedPlugins.delete(task.target);
+          if (task.type === 'theme') st.selectedThemes.delete(task.target);
+        } catch (err) {
+          failCount++;
+          st.errorsByKey.set(key, err.message || 'Update failed');
+        } finally {
+          st.updatingKeys.delete(key);
+          syncUnloadGuard();
+          renderSection(containerEl, site, options);
+        }
+      }
+
+      if (successCount > 0 && failCount === 0) {
+        onNotify(t('updSuccessToast', '✓ $1 Update(s) erfolgreich installiert.', [successCount]), 'success');
+      } else if (successCount > 0 && failCount > 0) {
+        onNotify(t('updPartialErrorToast', '$1 aktualisiert, $2 fehlgeschlagen.', [successCount, failCount]), 'error');
+      } else if (failCount > 0) {
+        const firstErr = Array.from(st.errorsByKey.values())[0] || 'Update failed';
+        onNotify(`✕ ${firstErr}`, 'error');
+      }
+
+      // Frischen Status & Security-Scan über background.js anstoßen
+      if (successCount > 0 && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        try {
+          const res = await chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: site.id });
+          if (res && res.site) {
+            onSiteUpdated(res.site);
+          }
+        } catch (_) {
+          // Storage-Listener im Dashboard aktualisiert automatisch nach
+        }
+      }
+    }
+
+    // Einzel-Update Buttons (Free & Pro)
+    containerEl.querySelectorAll('[data-upd-single-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        runQueue([{
+          type: btn.dataset.updSingleType,
+          target: btn.dataset.updSingleTarget,
+        }]);
+      });
+    });
+
+    // Gruppen-"Alle auswählen" Checkboxen (Pro)
+    containerEl.querySelectorAll('[data-upd-select-all]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const groupType = cb.dataset.updSelectAll;
+        if (groupType === 'plugin') {
+          if (cb.checked) {
+            pluginsList.forEach((p) => st.selectedPlugins.add(resolvePluginTarget(p)));
+          } else {
+            st.selectedPlugins.clear();
+          }
+        } else if (groupType === 'theme') {
+          if (cb.checked) {
+            themesList.forEach((th) => st.selectedThemes.add(String(th.slug || th.name || '')));
+          } else {
+            st.selectedThemes.clear();
+          }
+        }
+        renderSection(containerEl, site, options);
+      });
+    });
+
+    // Einzel-Checkboxen (Pro)
+    containerEl.querySelectorAll('[data-upd-item-target]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const itemType = cb.dataset.updItemType;
+        const target = cb.dataset.updItemTarget;
+        const targetSet = itemType === 'plugin' ? st.selectedPlugins : st.selectedThemes;
+        if (cb.checked) targetSet.add(target);
+        else targetSet.delete(target);
+        renderSection(containerEl, site, options);
+      });
+    });
+
+    // Gruppen-Batch-Button ("Alle Plugins aktualisieren" / "Ausgewählte Plugins aktualisieren")
+    containerEl.querySelectorAll('[data-upd-batch-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!hasPro) {
+          onPromptUpgrade(t('updSectionPlugins', 'Sammel-Updates'), 'Pro');
+          return;
+        }
+        const groupType = btn.dataset.updBatchGroup;
+        if (groupType === 'plugin') {
+          const chosen = st.selectedPlugins.size > 0
+            ? pluginsList.filter((p) => st.selectedPlugins.has(resolvePluginTarget(p)))
+            : pluginsList;
+          runQueue(chosen.map((p) => ({ type: 'plugin', target: resolvePluginTarget(p) })));
+        } else if (groupType === 'theme') {
+          const chosen = st.selectedThemes.size > 0
+            ? themesList.filter((th) => st.selectedThemes.has(String(th.slug || th.name || '')))
+            : themesList;
+          runQueue(chosen.map((th) => ({ type: 'theme', target: String(th.slug || th.name || '') })));
+        }
+      });
+    });
+
+    // Globaler Button "Alle X Updates ausführen" (Pro)
+    containerEl.querySelector('#updates-btn-run-all')?.addEventListener('click', () => {
+      if (!hasPro) {
+        onPromptUpgrade(t('pendingUpdatesTitle', 'Sammel-Updates'), 'Pro');
+        return;
+      }
+      const allTasks = [];
+      if (hasCore) allTasks.push({ type: 'core', target: 'core' });
+      pluginsList.forEach((p) => allTasks.push({ type: 'plugin', target: resolvePluginTarget(p) }));
+      themesList.forEach((th) => allTasks.push({ type: 'theme', target: String(th.slug || th.name || '') }));
+      if (translationsList.length > 0) allTasks.push({ type: 'translations', target: 'translations' });
+      runQueue(allTasks);
+    });
+  }
+
+  function bindRefreshButton(containerEl, site, onSiteUpdated) {
+    containerEl.querySelector('#updates-btn-refresh')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const res = await chrome.runtime.sendMessage({ type: 'CHECK_SINGLE_SITE', siteId: site.id });
+        if (res && res.site) {
+          onSiteUpdated(res.site);
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  window.OWPDUpdater = {
+    renderSection,
+  };
+})();
