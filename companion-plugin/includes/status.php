@@ -73,9 +73,15 @@ function owpd_rest_get_status( ?WP_REST_Request $request = null ) {
 	require_once ABSPATH . 'wp-admin/includes/update.php';
 	require_once ABSPATH . 'wp-admin/includes/plugin.php';
 
+	// Wenn ein Update-Transient nach einem Upgrade gelöscht wurde oder fehlt, frisch bei WP/Plugins/Themes prüfen
 	$core_updates = get_site_transient( 'update_core' );
-	$core_update  = false;
-	$new_wp_ver   = '';
+	if ( $force_refresh || ! is_object( $core_updates ) || empty( $core_updates->last_checked ) ) {
+		wp_version_check( array(), true );
+		$core_updates = get_site_transient( 'update_core' );
+	}
+
+	$core_update = false;
+	$new_wp_ver  = '';
 
 	if ( ! empty( $core_updates->updates ) ) {
 		foreach ( $core_updates->updates as $upd ) {
@@ -87,10 +93,15 @@ function owpd_rest_get_status( ?WP_REST_Request $request = null ) {
 		}
 	}
 
-	// Plugin-Header nur EINMAL parsen und direkt mit dem update_plugins-Transient abgleichen
-	$all_plugins_raw     = get_plugins();
 	$plugin_update_trans = get_site_transient( 'update_plugins' );
-	$update_responses    = ( is_object( $plugin_update_trans ) && ! empty( $plugin_update_trans->response ) && is_array( $plugin_update_trans->response ) )
+	if ( $force_refresh || ! is_object( $plugin_update_trans ) || empty( $plugin_update_trans->last_checked ) ) {
+		wp_update_plugins();
+		$plugin_update_trans = get_site_transient( 'update_plugins' );
+	}
+
+	// Plugin-Header nur EINMAL parsen und direkt mit dem update_plugins-Transient abgleichen
+	$all_plugins_raw  = get_plugins();
+	$update_responses = ( is_object( $plugin_update_trans ) && ! empty( $plugin_update_trans->response ) && is_array( $plugin_update_trans->response ) )
 		? $plugin_update_trans->response
 		: array();
 
@@ -132,10 +143,15 @@ function owpd_rest_get_status( ?WP_REST_Request $request = null ) {
 		}
 	}
 
-	// Themes nur einmal erfassen und gegen update_themes-Transient abgleichen
-	$all_themes_raw     = wp_get_themes();
 	$theme_update_trans = get_site_transient( 'update_themes' );
-	$theme_responses    = ( is_object( $theme_update_trans ) && ! empty( $theme_update_trans->response ) && is_array( $theme_update_trans->response ) )
+	if ( $force_refresh || ! is_object( $theme_update_trans ) || empty( $theme_update_trans->last_checked ) ) {
+		wp_update_themes();
+		$theme_update_trans = get_site_transient( 'update_themes' );
+	}
+
+	// Themes nur einmal erfassen und gegen update_themes-Transient abgleichen
+	$all_themes_raw  = wp_get_themes();
+	$theme_responses = ( is_object( $theme_update_trans ) && ! empty( $theme_update_trans->response ) && is_array( $theme_update_trans->response ) )
 		? $theme_update_trans->response
 		: array();
 
