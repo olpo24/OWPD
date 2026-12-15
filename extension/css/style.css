@@ -1572,3 +1572,284 @@ body {
   background-color: #e11d48 !important;
   border-color: #e11d48 !important;
 }
+/* ==========================================================================
+   REMOTE UPDATES SECTION (update-core.php Gruppen-Layout + Icons)
+   ========================================================================== */
+
+.owpd-upd-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 1.2rem;
+  padding-bottom: 1.4rem;
+  border-bottom: 1px solid var(--border-color);
+  margin-bottom: 1.8rem;
+}
+
+.owpd-upd-section {
+  margin-bottom: 2.2rem;
+}
+
+.owpd-upd-section:last-child {
+  margin-bottom: 0;
+}
+
+.owpd-upd-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-bottom: 0.8rem;
+}
+
+.owpd-upd-section__title {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.owpd-upd-table {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-surface-alt);
+}
+
+.owpd-upd-selectbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 1.1rem;
+  background: var(--bg-surface);
+  font-size: 1.2rem;
+  color: var(--text-muted);
+}
+
+.owpd-upd-selectbar--top {
+  border-bottom: 1px solid var(--border-color);
+}
+
+.owpd-upd-selectbar--bottom {
+  border-top: 1px solid var(--border-color);
+}
+
+.owpd-upd-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 500;
+}
+
+.owpd-upd-check {
+  width: 1.5rem;
+  height: 1.5rem;
+  accent-color: var(--primary);
+  cursor: pointer;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.owpd-upd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  padding: 1rem 1.1rem;
+  border-bottom: 1px solid var(--border-color);
+  transition: background var(--transition);
+}
+
+.owpd-upd-row:last-child {
+  border-bottom: none;
+}
+
+.owpd-upd-row:hover {
+  background: var(--bg-hover);
+}
+
+.owpd-upd-row.is-updating {
+  background: var(--primary-soft);
+}
+
+.owpd-upd-row.is-error {
+  background: var(--danger-soft, rgba(239, 68, 68, 0.1));
+}
+
+.owpd-upd-row__left {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.owpd-plugin-icon {
+  width: 3.6rem;
+  height: 3.6rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--text-faint);
+}
+
+.owpd-plugin-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.owpd-upd-row__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.owpd-upd-row__name {
+  font-weight: 600;
+  font-size: 1.35rem;
+  color: var(--text-main);
+  margin-bottom: 0.2rem;
+  word-break: break-word;
+}
+
+.owpd-upd-row__meta {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.owpd-upd-row__error {
+  margin-top: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  color: var(--danger);
+  word-break: break-word;
+}
+
+.owpd-upd-row__right {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .owpd-upd-row {
+    flex-wrap: wrap;
+  }
+  .owpd-upd-row__right {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 0.4rem;
+  }
+}
+/* Remote Updates Live Progress Bar & Queue Pills */
+.owpd-upd-progress {
+  margin-bottom: 1.8rem;
+  padding: 1.2rem 1.4rem;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.owpd-upd-progress__track {
+  height: 0.6rem;
+  width: 100%;
+  background: var(--border-color);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.owpd-upd-progress__bar {
+  height: 100%;
+  width: 0%;
+  background: var(--accent, #e8501f);
+  transition: width 0.3s ease, background-color 0.25s ease;
+}
+
+.owpd-upd-progress__meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 1.2rem;
+}
+
+.owpd-upd-progress__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.owpd-upd-progress__pct {
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.owpd-upd-pulse {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--accent, #e8501f);
+  flex-shrink: 0;
+  animation: owpdPulse 1.1s infinite ease-in-out;
+}
+
+@keyframes owpdPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+
+.owpd-upd-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  border: 1px solid var(--border-color);
+}
+
+.owpd-upd-status-pill--running {
+  color: var(--accent, #e8501f);
+  border-color: color-mix(in srgb, var(--accent, #e8501f) 45%, transparent);
+  background: color-mix(in srgb, var(--accent, #e8501f) 10%, transparent);
+}
+
+.owpd-upd-status-pill--queued {
+  color: var(--text-muted);
+  background: var(--bg-surface-alt);
+}
+
+.owpd-upd-status-pill--done {
+  color: var(--success, #16a34a);
+  border-color: color-mix(in srgb, var(--success, #16a34a) 40%, transparent);
+  background: color-mix(in srgb, var(--success, #16a34a) 10%, transparent);
+}
+
+.owpd-upd-row.is-done {
+  background: color-mix(in srgb, var(--success, #16a34a) 6%, transparent);
+}

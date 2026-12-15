@@ -770,5 +770,163 @@
   },
   "footerImprint": {
     "message": "Impressum"
+  },
+  "updCardSubtitle": {
+    "message": "Einzelne Updates sind im Free-Tarif enthalten · Mehrfachauswahl & Sammel-Updates ab OWPD Pro."
+  },
+  "updBatchEverything": {
+    "message": "Alle $COUNT$ Updates ausführen",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updSectionCore": {
+    "message": "WordPress Core"
+  },
+  "updSectionPlugins": {
+    "message": "Plugins"
+  },
+  "updSectionThemes": {
+    "message": "Themes"
+  },
+  "updSectionTranslations": {
+    "message": "Übersetzungen"
+  },
+  "updBatchCore": {
+    "message": "WordPress aktualisieren"
+  },
+  "updBatchPluginsAll": {
+    "message": "Alle Plugins aktualisieren ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updBatchPluginsSelected": {
+    "message": "Ausgewählte Plugins aktualisieren ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updBatchThemesAll": {
+    "message": "Alle Themes aktualisieren ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updBatchThemesSelected": {
+    "message": "Ausgewählte Themes aktualisieren ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updBatchTranslations": {
+    "message": "Übersetzungen aktualisieren ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updSelectAll": {
+    "message": "Alle auswählen"
+  },
+  "updSelectedCount": {
+    "message": "$SELECTED$ / $TOTAL$ ausgewählt",
+    "placeholders": {
+      "selected": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "updActionSingle": {
+    "message": "Aktualisieren"
+  },
+  "updActionUpdating": {
+    "message": "Aktualisiere…"
+  },
+  "updActionDone": {
+    "message": "✓ Aktualisiert"
+  },
+  "updTestedWithWp": {
+    "message": "Kompatibel mit WP $VER$",
+    "placeholders": {
+      "ver": {
+        "content": "$1"
+      }
+    }
+  },
+  "updProFeatureHint": {
+    "message": "Mehrfachauswahl & Sammel-Updates sind ab OWPD Pro verfügbar."
+  },
+  "updSuccessToast": {
+    "message": "✓ $COUNT$ Update(s) erfolgreich installiert.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updPartialErrorToast": {
+    "message": "$OK$ aktualisiert, $FAIL$ fehlgeschlagen.",
+    "placeholders": {
+      "ok": {
+        "content": "$1"
+      },
+      "fail": {
+        "content": "$2"
+      }
+    }
+  },
+  "updCompanionVersionHint": {
+    "message": "Bitte aktualisiere das OWPD Companion Plugin auf dieser Website, um Remote Updates zu nutzen."
+  },
+  "updRunningGuardMsg": {
+    "message": "Es laufen aktuell Remote Updates. Möchtest du die Seite wirklich verlassen?"
+  },
+  "updProgressStep": {
+    "message": "Aktualisiere ($CURRENT$ / $TOTAL$): $ITEM$…",
+    "placeholders": {
+      "current": { "content": "$1" },
+      "total": { "content": "$2" },
+      "item": { "content": "$3" }
+    }
+  },
+  "updProgressSyncing": {
+    "message": "Updates installiert – aktualisiere Seitenstatus & Sicherheits-Check…"
+  },
+  "updProgressDone": {
+    "message": "✓ Alle $COUNT$ Update(s) erfolgreich abgeschlossen.",
+    "placeholders": {
+      "count": { "content": "$1" }
+    }
+  },
+  "updProgressPartial": {
+    "message": "⚠ $OK$ aktualisiert, $ERR$ fehlgeschlagen.",
+    "placeholders": {
+      "ok": { "content": "$1" },
+      "err": { "content": "$2" }
+    }
+  },
+  "updProgressFailed": {
+    "message": "✕ Update fehlgeschlagen."
+  },
+  "updActionQueued": {
+    "message": "In Warteschlange"
+  },
+  "updActionDone": {
+    "message": "Aktualisiert"
   }
 }
