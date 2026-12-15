@@ -1265,14 +1265,27 @@
   }
 
   function renderDetailUpdatesSection(site) {
-    const detailsEl = document.getElementById('modal-live-details');
-    if (!detailsEl) return;
+  const detailsEl = document.getElementById('modal-live-details');
+  if (!detailsEl) return;
 
-    if (!site || !site.id) {
-      detailsEl.innerHTML = '';
-      return;
-    }
+  if (!site || !site.id) {
+    detailsEl.innerHTML = '';
+    return;
+  }
 
+  if (window.OWPDUpdater && typeof window.OWPDUpdater.renderSection === 'function') {
+    window.OWPDUpdater.renderSection(detailsEl, site, {
+      hasPro: hasProOrUltimate(),
+      onPromptUpgrade: (label, requiredPlan) => promptUpgrade(label, requiredPlan),
+      onNotify: (msg, type) => showToast(msg, type),
+      onSiteUpdated: (updatedSite) => {
+        if (updatedSite && updatedSite.id === state.activeDetailSiteId) {
+          openSiteDetail(updatedSite, { tab: 'updates' });
+        }
+      },
+    });
+  }
+}
     const uiLang = chrome.i18n?.getUILanguage?.() || 'en';
     const dateLocale = uiLang.startsWith('de') ? 'de-DE' : 'en-US';
     const formattedDate = site.lastChecked ? new Date(site.lastChecked).toLocaleString(dateLocale) : '–';
