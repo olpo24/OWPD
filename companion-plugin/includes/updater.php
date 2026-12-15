@@ -141,7 +141,12 @@ function owpd_rest_run_update( WP_REST_Request $request ) {
 			$was_active         = is_plugin_active( $target );
 			$was_network_active = is_multisite() && is_plugin_active_for_network( $target );
 
-			wp_update_plugins();
+			// Sicherstellen, dass update_plugins vor dem Upgrade befüllt ist
+			$current_trans = get_site_transient( 'update_plugins' );
+			if ( ! is_object( $current_trans ) || empty( $current_trans->response ) ) {
+				wp_update_plugins();
+			}
+
 			$skin     = new OWPD_Silent_Upgrader_Skin();
 			$upgrader = new Plugin_Upgrader( $skin );
 			$result   = $upgrader->upgrade( $target );
@@ -164,6 +169,7 @@ function owpd_rest_run_update( WP_REST_Request $request ) {
 			}
 
 			wp_clean_plugins_cache( true );
+			delete_site_transient( 'update_plugins' );
 			if ( function_exists( 'owpd_invalidate_status_cache' ) ) {
 				owpd_invalidate_status_cache();
 			}
@@ -201,7 +207,11 @@ function owpd_rest_run_update( WP_REST_Request $request ) {
 				), 404 );
 			}
 
-			wp_update_themes();
+			$current_trans = get_site_transient( 'update_themes' );
+			if ( ! is_object( $current_trans ) || empty( $current_trans->response ) ) {
+				wp_update_themes();
+			}
+
 			$skin     = new OWPD_Silent_Upgrader_Skin();
 			$upgrader = new Theme_Upgrader( $skin );
 			$result   = $upgrader->upgrade( $target );
@@ -219,6 +229,7 @@ function owpd_rest_run_update( WP_REST_Request $request ) {
 			}
 
 			wp_clean_themes_cache( true );
+			delete_site_transient( 'update_themes' );
 			if ( function_exists( 'owpd_invalidate_status_cache' ) ) {
 				owpd_invalidate_status_cache();
 			}
@@ -251,6 +262,7 @@ function owpd_rest_run_update( WP_REST_Request $request ) {
 			}
 
 			if ( ! $chosen_offer ) {
+				delete_site_transient( 'update_core' );
 				if ( function_exists( 'owpd_invalidate_status_cache' ) ) {
 					owpd_invalidate_status_cache();
 				}
@@ -280,6 +292,7 @@ function owpd_rest_run_update( WP_REST_Request $request ) {
 				), 500 );
 			}
 
+			delete_site_transient( 'update_core' );
 			if ( function_exists( 'owpd_invalidate_status_cache' ) ) {
 				owpd_invalidate_status_cache();
 			}
@@ -311,6 +324,9 @@ function owpd_rest_run_update( WP_REST_Request $request ) {
 				), 500 );
 			}
 
+			delete_site_transient( 'update_plugins' );
+			delete_site_transient( 'update_themes' );
+			delete_site_transient( 'update_core' );
 			if ( function_exists( 'owpd_invalidate_status_cache' ) ) {
 				owpd_invalidate_status_cache();
 			}
