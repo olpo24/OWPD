@@ -4,6 +4,10 @@
 
 - Improved: Release 1.2.0
 
+## [1.2.0] - 2026-12-15
+
+- Improved: Release 1.2.0
+
 ## [1.1.0] - 2026-12-15
 
 - Improved: Merge pull request #1 from olpo24/dev
