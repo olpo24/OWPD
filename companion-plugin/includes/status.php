@@ -1,7 +1,7 @@
 <?php
 /**
  * OWPD Companion - System, Updates & Installed Components Status Module
-  * Plugin Name: OWPD Companion
+ * Plugin Name: OWPD Companion
  * Plugin URI:  https://owpd.olpo.de
  * Description: Lightweight modular REST API companion for Olpo's WordPressDock (OWPD) browser extension.
  * Version: 1.0.0
@@ -35,8 +35,29 @@ function owpd_invalidate_status_cache() {
 }
 
 /**
+ * Extrahiert die beste verfügbare Icon-URL aus dem WordPress-Update-Objekt.
+ */
+function owpd_extract_update_icon_url( $update_obj ) {
+	if ( ! is_object( $update_obj ) || empty( $update_obj->icons ) ) {
+		return '';
+	}
+
+	$icons = is_array( $update_obj->icons )
+		? $update_obj->icons
+		: (array) $update_obj->icons;
+
+	foreach ( array( 'svg', '2x', '1x', 'default' ) as $key ) {
+		if ( ! empty( $icons[ $key ] ) && is_string( $icons[ $key ] ) ) {
+			return esc_url_raw( $icons[ $key ] );
+		}
+	}
+
+	return '';
+}
+
+/**
  * Liefert System- und Update-Status sowie alle installierten Plugins & Themes
- * für den WPVulnerability Security Audit zurück.
+ * für den WPVulnerability Security Audit und Remote Updates zurück.
  */
 function owpd_rest_get_status( ?WP_REST_Request $request = null ) {
 	$force_refresh = $request && '1' === (string) $request->get_param( 'force' );
@@ -83,22 +104,29 @@ function owpd_rest_get_status( ?WP_REST_Request $request = null ) {
 
 		$name    = $plugin_data['Name'] ?? $slug;
 		$version = $plugin_data['Version'] ?? '';
+		$active  = is_plugin_active( $plugin_file );
 
 		$installed_plugins[] = array(
 			'slug'    => $slug,
+			'plugin'  => $plugin_file,
 			'name'    => $name,
 			'version' => $version,
-			'active'  => is_plugin_active( $plugin_file ),
+			'active'  => $active,
 		);
 
 		if ( isset( $update_responses[ $plugin_file ] ) && is_object( $update_responses[ $plugin_file ] ) ) {
-			$new_ver = $update_responses[ $plugin_file ]->new_version ?? '';
+			$upd_obj = $update_responses[ $plugin_file ];
+			$new_ver = $upd_obj->new_version ?? '';
 			if ( '' !== $new_ver && version_compare( $new_ver, $version, '>' ) ) {
 				$plugins_updates[] = array(
 					'slug'        => $slug,
+					'plugin'      => $plugin_file,
 					'name'        => $name,
 					'version'     => $version,
 					'new_version' => $new_ver,
+					'active'      => $active,
+					'icon_url'    => owpd_extract_update_icon_url( $upd_obj ),
+					'tested'      => isset( $upd_obj->tested ) ? (string) $upd_obj->tested : '',
 				);
 			}
 		}
@@ -117,9 +145,10 @@ function owpd_rest_get_status( ?WP_REST_Request $request = null ) {
 	$themes_updates    = array();
 
 	foreach ( $all_themes_raw as $theme_slug => $theme_obj ) {
-		$slug_str = (string) $theme_slug;
-		$name     = (string) $theme_obj->get( 'Name' );
-		$version  = (string) $theme_obj->get( 'Version' );
+		$slug_str   = (string) $theme_slug;
+		$name       = (string) $theme_obj->get( 'Name' );
+		$version    = (string) $theme_obj->get( 'Version' );
+		$screenshot = (string) $theme_obj->get_screenshot();
 
 		$installed_themes[] = array(
 			'slug'    => $slug_str,
@@ -136,6 +165,7 @@ function owpd_rest_get_status( ?WP_REST_Request $request = null ) {
 					'name'        => $name,
 					'version'     => $version,
 					'new_version' => $new_ver,
+					'icon_url'    => $screenshot ? esc_url_raw( $screenshot ) : '',
 				);
 			}
 		}
