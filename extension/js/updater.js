@@ -5,7 +5,7 @@
  *
  * Project: Olpo's WordPressDock (OWPD)
  * Author:  Ole Poetter
- * Version: 1.1.0
+ * Version: 1.2.0
  * Copyright (c) 2026 Ole Poetter (https://olpo.de)
  * License: MIT (see LICENSE file)
  */
