@@ -770,5 +770,130 @@
   },
   "footerImprint": {
     "message": "Imprint"
+  },
+  "updCardSubtitle": {
+    "message": "Single updates are included in Free · Multi-select & batch updates require OWPD Pro."
+  },
+  "updBatchEverything": {
+    "message": "Run all $COUNT$ updates",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updSectionCore": {
+    "message": "WordPress Core"
+  },
+  "updSectionPlugins": {
+    "message": "Plugins"
+  },
+  "updSectionThemes": {
+    "message": "Themes"
+  },
+  "updSectionTranslations": {
+    "message": "Translations"
+  },
+  "updBatchCore": {
+    "message": "Update WordPress"
+  },
+  "updBatchPluginsAll": {
+    "message": "Update all plugins ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updBatchPluginsSelected": {
+    "message": "Update selected plugins ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updBatchThemesAll": {
+    "message": "Update all themes ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updBatchThemesSelected": {
+    "message": "Update selected themes ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updBatchTranslations": {
+    "message": "Update translations ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updSelectAll": {
+    "message": "Select all"
+  },
+  "updSelectedCount": {
+    "message": "$SELECTED$ / $TOTAL$ selected",
+    "placeholders": {
+      "selected": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "updActionSingle": {
+    "message": "Update"
+  },
+  "updActionUpdating": {
+    "message": "Updating…"
+  },
+  "updActionDone": {
+    "message": "✓ Updated"
+  },
+  "updTestedWithWp": {
+    "message": "Compatible with WP $VER$",
+    "placeholders": {
+      "ver": {
+        "content": "$1"
+      }
+    }
+  },
+  "updProFeatureHint": {
+    "message": "Multi-select & batch updates require OWPD Pro."
+  },
+  "updSuccessToast": {
+    "message": "✓ $COUNT$ update(s) installed successfully.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "updPartialErrorToast": {
+    "message": "$OK$ updated, $FAIL$ failed.",
+    "placeholders": {
+      "ok": {
+        "content": "$1"
+      },
+      "fail": {
+        "content": "$2"
+      }
+    }
+  },
+  "updCompanionVersionHint": {
+    "message": "Please update the OWPD Companion plugin on this site to use remote updates."
+  },
+  "updRunningGuardMsg": {
+    "message": "Remote updates are currently in progress. Leave this page anyway?"
   }
 }
