@@ -952,7 +952,56 @@
     if (backBtn) {
       backBtn.addEventListener('click', closeSiteDetail);
     }
+// 1-Click Pairing Code Events
+    const pairingInput = document.getElementById('field-pairing-code');
+    const pairingBtn = document.getElementById('btn-apply-pairing');
 
+    function applyPairingCode(rawInput) {
+      const raw = String(rawInput || '').trim();
+      if (!raw.startsWith('OWPD1:')) {
+        showToast('Ungültiger Pairing-Code (muss mit OWPD1: beginnen).', 'error');
+        return false;
+      }
+
+      let data;
+      try {
+        const jsonStr = atob(raw.slice(6));
+        data = JSON.parse(jsonStr);
+      } catch (_) {
+        showToast('Pairing-Code konnte nicht gelesen werden.', 'error');
+        return false;
+      }
+
+      if (!data || !data.url || !data.username || !data.appPassword) {
+        showToast('Pairing-Code ist unvollständig.', 'error');
+        return false;
+      }
+
+      const nameEl = document.getElementById('field-name');
+      const urlEl = document.getElementById('field-url');
+      const userEl = document.getElementById('field-username');
+      const passEl = document.getElementById('field-app-password');
+
+      if (nameEl && !nameEl.value.trim()) nameEl.value = data.name || '';
+      if (urlEl) urlEl.value = data.url;
+      if (userEl) userEl.value = data.username;
+      if (passEl) passEl.value = data.appPassword;
+      if (pairingInput) pairingInput.value = '';
+
+      showToast('✓ Zugangsdaten übernommen! Jetzt speichern & verbinden.', 'success');
+      return true;
+    }
+
+    if (pairingBtn && pairingInput) {
+      pairingBtn.addEventListener('click', () => applyPairingCode(pairingInput.value));
+      pairingInput.addEventListener('paste', (e) => {
+        const text = e.clipboardData?.getData('text') || '';
+        if (text.trim().startsWith('OWPD1:')) {
+          e.preventDefault();
+          applyPairingCode(text);
+        }
+      });
+    }
     document.querySelectorAll('#db-detail-subnav .owpd-detail-subnav__item').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (btn.disabled) return;
