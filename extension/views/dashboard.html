@@ -148,10 +148,10 @@
               <div id="modal-filemanager-section" class="owpd-detail-fill"></div>
             </section>
 
-            <!-- TAB 6: EINSTELLUNGEN -->
+           <!-- TAB 6: EINSTELLUNGEN -->
             <section class="owpd-detail-tab-panel" data-detail-panel="settings" hidden>
               <div class="owpd-detail-panel owpd-detail-fill">
-               <form id="site-form" class="owpd-form-grid">
+                <form id="site-form" class="owpd-form-grid">
                   <input type="hidden" id="field-id">
 
                   <!-- 1-CLICK PAIRING BOX -->
@@ -177,11 +177,47 @@
                       </button>
                     </div>
                   </div>
+
+                  <div class="owpd-form-group">
+                    <label for="field-name" data-i18n="labelName">Project / Site Name *</label>
+                    <input type="text" id="field-name" class="owpd-input" data-i18n-placeholder="placeholderName" required>
+                  </div>
+
+                  <div class="owpd-form-group">
+                    <label for="field-category" data-i18n="labelCategory">Category / Tag</label>
+                    <input type="text" id="field-category" class="owpd-input" data-i18n-placeholder="placeholderCategory">
+                  </div>
+
+                  <div class="owpd-form-group owpd-form-group--full">
+                    <label for="field-url" data-i18n="labelUrl">WordPress URL *</label>
+                    <input type="url" id="field-url" class="owpd-input" placeholder="https://example.de" required>
+                  </div>
+
+                  <div class="owpd-form-group">
+                    <label for="field-username" data-i18n="labelUsername">WP Username (for OWPD Companion)</label>
+                    <input type="text" id="field-username" class="owpd-input" placeholder="admin">
+                  </div>
+
+                  <div class="owpd-form-group">
+                    <label for="field-app-password" data-i18n="labelAppPassword">WordPress Application Password</label>
+                    <input type="password" id="field-app-password" class="owpd-input" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx">
+                  </div>
+
+                  <div class="owpd-form-group owpd-form-group--full">
+                    <label for="field-notes" data-i18n="labelNotes">Notes</label>
+                    <textarea id="field-notes" class="owpd-textarea" rows="3" data-i18n-placeholder="placeholderNotes"></textarea>
+                  </div>
+
+                  <div class="owpd-form-group--full" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
+                    <button type="button" id="modal-delete-btn" class="owpd-btn owpd-btn--danger" data-i18n="deleteSite">Delete installation</button>
+                    <div style="display: flex; gap: 1rem;">
+                      <button type="button" id="modal-check-btn" class="owpd-btn" data-i18n="testStatusNow">Test status now</button>
+                      <button type="submit" class="owpd-btn owpd-btn--primary" data-i18n="save">Save</button>
+                    </div>
+                  </div>
+                </form>
               </div>
             </section>
-          </div>
-        </div>
-      </div>
 
       <!-- SETTINGS VIEW -->
       <div id="db-settings-view" hidden>
