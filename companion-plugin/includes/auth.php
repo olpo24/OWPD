@@ -45,6 +45,39 @@ function owpd_is_owpd_rest_request() {
 }
 
 /**
+ * Prüft, ob ein Origin zu einer Browser-Extension (Chrome/Edge/Firefox) gehört
+ * und sendet valide CORS-Header (WordPress' esc_url_raw() filtert chrome-extension:// sonst zu '' heraus).
+ */
+function owpd_maybe_send_cors_headers() {
+	$origin = isset( $_SERVER['HTTP_ORIGIN'] ) ? trim( (string) $_SERVER['HTTP_ORIGIN'] ) : '';
+	if ( preg_match( '/^(chrome-extension|moz-extension):\/\/[a-zA-Z0-9_-]+$/', $origin ) ) {
+		header( 'Access-Control-Allow-Origin: ' . $origin );
+		header( 'Access-Control-Allow-Credentials: true' );
+		header( 'Access-Control-Allow-Methods: GET, POST, OPTIONS' );
+		header( 'Access-Control-Allow-Headers: Authorization, X-OWPD-Authorization, Content-Type, Accept, Range' );
+		header( 'Vary: Origin', false );
+	}
+}
+
+/**
+ * Preflight (OPTIONS) für OWPD-Endpoints frühzeitig mit validen CORS-Headern beantworten.
+ */
+add_action( 'init', function () {
+	if ( 'OPTIONS' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
+		return;
+	}
+
+	$request_uri = $_SERVER['REQUEST_URI'] ?? '';
+	if ( false === strpos( $request_uri, '/owpd/v1' ) && false === strpos( $request_uri, 'rest_route=/owpd/v1' ) ) {
+		return;
+	}
+
+	owpd_maybe_send_cors_headers();
+	status_header( 204 );
+	exit;
+}, 1 );
+
+/**
  * Ermittelt die Client-IP sicher (standardmäßig REMOTE_ADDR, konfigurierbar für Reverse-Proxies).
  */
 function owpd_auth_get_client_ip() {
@@ -204,6 +237,13 @@ add_filter( 'rest_allowed_cors_headers', function ( $allow_headers ) {
 	$allow_headers[] = 'X-OWPD-Authorization';
 	return $allow_headers;
 } );
+
+add_filter( 'rest_pre_serve_request', function ( $served, $result, $request, $server ) {
+	if ( owpd_is_owpd_rest_request() ) {
+		owpd_maybe_send_cors_headers();
+	}
+	return $served;
+}, 10, 4 );
 
 /**
  * Zentrale Berechtigungsprüfung für OWPD REST-Endpoints.
