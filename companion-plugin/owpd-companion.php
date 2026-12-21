@@ -20,6 +20,7 @@ define( 'OWPD_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
 // Module laden (filemanager früh laden, damit der Shutdown-Rollback-Handler aktiv ist)
 require_once OWPD_PLUGIN_DIR . 'includes/auth.php';
+require_once OWPD_PLUGIN_DIR . 'includes/pairing.php';
 require_once OWPD_PLUGIN_DIR . 'includes/filemanager.php';
 require_once OWPD_PLUGIN_DIR . 'includes/status.php';
 require_once OWPD_PLUGIN_DIR . 'includes/updater.php';
@@ -27,7 +28,6 @@ require_once OWPD_PLUGIN_DIR . 'includes/login.php';
 require_once OWPD_PLUGIN_DIR . 'includes/backup.php';
 
 // GitHub Release Daten gecacht abrufen (6 Stunden Transient)
-
 function owpd_get_latest_github_release() {
 	$cache_key = 'owpd_github_latest_release';
 	$cached    = get_site_transient( $cache_key );
@@ -99,9 +99,9 @@ add_filter( 'pre_set_site_transient_update_plugins', function ( $transient ) {
 			'url'         => $release['html_url'],
 			'package'     => $release['zip_url'],
 			'icons'       => array(
-				'svg'      => 'https://raw.githubusercontent.com/olpo24/OWPD/main/companion-plugin/assets/icon-256x256.svg',
-				'1x'      => 'https://raw.githubusercontent.com/olpo24/OWPD/main/companion-plugin/assets/icon-128x128.png',
-				),
+				'svg' => 'https://raw.githubusercontent.com/olpo24/OWPD/main/companion-plugin/assets/icon-256x256.svg',
+				'1x'  => 'https://raw.githubusercontent.com/olpo24/OWPD/main/companion-plugin/assets/icon-128x128.png',
+			),
 		);
 	}
 
