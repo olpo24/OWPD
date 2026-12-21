@@ -1355,7 +1355,9 @@
     document.getElementById('field-url').value = site ? site.url || '' : 'https://';
     document.getElementById('field-username').value = site ? site.username || '' : '';
     document.getElementById('field-app-password').value = site ? site.appPassword || '' : '';
-
+const pairingCodeEl = document.getElementById('field-pairing-code');
+    if (pairingCodeEl) pairingCodeEl.value = '';
+    
     const notesEl = document.getElementById('field-notes');
     if (notesEl) {
       notesEl.value = site ? site.notes || '' : '';
